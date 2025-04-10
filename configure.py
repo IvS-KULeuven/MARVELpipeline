@@ -338,6 +338,24 @@ def createEtalonPeakFittingOutputPath(optimalExtracted1DspectrumPaths):
 
 
 
+def createThArPeakFittingOutputPath(oneDimThArOrdersPath):
+    """
+    Create the path of the FITS file containing the ThAr peak fitting results.
+
+    Input:
+        - oneDimThArOrdersPath: [string] path to FITS file containing the one-dimensional extracted orders 
+                                of the master ThAr image.
+    """
+
+    root = "/ProcessedData/WaveCalibration/"
+    output_path = root + Path(oneDimThArOrdersPath).stem.replace("_1d_orders", "_peak_fitparameters.fits")
+    return output_path
+
+
+
+
+
+
 def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedData, outputfile="config.yaml"):
     """
     Create the dvc input file that can be used to run dvc.
@@ -368,6 +386,8 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
     oneDimOrderExtractedMasterFlatPath = createOneDimOrderExtractedMasterFlatPath(masterFlatPath)
     oneDimThArOrdersPath        = createThArOptimalOrderExtractionOutputPath(masterThArPath)
     etalonPeakFitParametersPath = createEtalonPeakFittingOutputPath(oneDimScienceOrdersPaths)
+    tharPeakFitParametersPath   = createThArPeakFittingOutputPath(oneDimThArOrdersPath)
+    
 
     config_yaml = {"Configuration":
                   { 
@@ -435,6 +455,13 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
                   { 
                     "inputPath": oneDimScienceOrdersPaths,
                     "outputPath": etalonPeakFitParametersPath
+                  },
+
+                  "ThArPeakFitting":
+                  {
+                    "inputPath": oneDimThArOrdersPath,
+                    "outputPath": tharPeakFitParametersPath, 
+                    "vettedThArLineListPath": "/RawData/vetted_thar_linelist.csv"
                   }
                  }
 

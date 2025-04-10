@@ -12,6 +12,7 @@ from masterThAr import MasterThAr
 from biasAndDarkCorrection import BiasAndDarkCorrectedScienceFrames
 from mask_fits_image import MaskImageCreator
 from masterFlatOneDimOrders import MasterFlatOneDimOrders
+from thArPeakFitting import ThArPeakFitting
 
     
 
@@ -153,7 +154,17 @@ def etalonPeakFitting(config):
 
 
 def thArPeakFitting(config):
-    pass
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+    rootFolderRawData = config["Configuration"]["rootFolderRawData"]
+    master_thar_1dorders_path = rootFolderProcessedData + config["ThArPeakFitting"]["inputPath"]
+    thar_peak_fitting_outputpath = rootFolderProcessedData + config["ThArPeakFitting"]["outputPath"]
+    thar_vetted_line_list_path = rootFolderRawData + config["ThArPeakFitting"]["vettedThArLineListPath"]
+    thArPeakFitter = ThArPeakFitting()
+    thArPeakFitter.run(master_thar_1dorders_path, thar_peak_fitting_outputpath, thar_vetted_line_list_path)
+
+
+
+
 
 
 
