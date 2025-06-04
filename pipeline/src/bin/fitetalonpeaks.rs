@@ -111,12 +111,12 @@ fn main() {
 
         // Set the descriptions of each of the columns in the output FITS table
 
-        let offset_description = ColumnDescription::new("offset")
+        let offset_description = ColumnDescription::new("background")
             .with_type(ColumnDataType::Float)
             .create()
             .unwrap();
 
-        let mu_description = ColumnDescription::new("mu")
+        let mu_description = ColumnDescription::new("center")
             .with_type(ColumnDataType::Float)
             .create()
             .unwrap();
@@ -126,33 +126,44 @@ fn main() {
             .create()
             .unwrap();
 
-        let height_description = ColumnDescription::new("height")
+        let height_description = ColumnDescription::new("amplitude")
             .with_type(ColumnDataType::Float)
             .create()
             .unwrap();
 
-        let offset_err_description = ColumnDescription::new("offset_err")
+        let offset_err_description = ColumnDescription::new("err_background")
             .with_type(ColumnDataType::Float)
             .create()
             .unwrap();
 
-        let mu_err_description = ColumnDescription::new("mu_err")
+        let mu_err_description = ColumnDescription::new("err_center")
             .with_type(ColumnDataType::Float)
             .create()
             .unwrap();
 
-        let sigma_err_description = ColumnDescription::new("sigma_err")
+        let sigma_err_description = ColumnDescription::new("err_sigma")
             .with_type(ColumnDataType::Float)
             .create()
             .unwrap();
 
-        let height_err_description = ColumnDescription::new("height_err")
+        let height_err_description = ColumnDescription::new("err_amplitude")
+            .with_type(ColumnDataType::Float)
+            .create()
+            .unwrap();
+
+        let reduced_chisquare_description = ColumnDescription::new("reduced_chisquare")
+            .with_type(ColumnDataType::Float)
+            .create()
+            .unwrap();
+
+        let sigma_noise_description = ColumnDescription::new("sigma_noise")
             .with_type(ColumnDataType::Float)
             .create()
             .unwrap();
 
         let descriptions = [offset_description, mu_description, sigma_description, height_description,
-                            offset_err_description, mu_err_description, sigma_err_description, height_err_description];
+                            offset_err_description, mu_err_description, sigma_err_description, 
+                            height_err_description, reduced_chisquare_description, sigma_noise_description];
 
         // Open the input fits file. Each order has a separate HDU. Loop over all orders (HDUs), reading
         // only the 1st fiber which is the etalon fiber. Skip the first (# 0) HDU because this is the primary
@@ -189,7 +200,7 @@ fn main() {
             let flux:   Vec<f64> = hdu.read_col(&mut input_fits_file, "spectrum").unwrap();
 
             // Before we locate all the peaks we compute a quantile level of the spectrum,
-            // which will allow us to set a threshold on what local maximum really is an etalon peak
+            // which will allow us to set a threshold on what local maximum is really an etalon peak
             // rather than a noise peak. To save time we only use the first 2000 points of the spectrum.
 
             let mut quant_comp = CKMS::<f64>::new(0.01);    // Compute quantile with an error bound of 0.01
@@ -222,14 +233,16 @@ fn main() {
 
             // The following arrays will be written in a FITS table 
 
-            let mut offset:     Vec<f64> = vec![];
-            let mut mu:         Vec<f64> = vec![]; 
-            let mut sigma:      Vec<f64> = vec![];
-            let mut height:     Vec<f64> = vec![];
-            let mut offset_err: Vec<f64> = vec![];
-            let mut mu_err:     Vec<f64> = vec![]; 
-            let mut sigma_err:  Vec<f64> = vec![];
-            let mut height_err: Vec<f64> = vec![];
+            let mut offset:            Vec<f64> = vec![];
+            let mut mu:                Vec<f64> = vec![]; 
+            let mut sigma:             Vec<f64> = vec![];
+            let mut height:            Vec<f64> = vec![];
+            let mut offset_err:        Vec<f64> = vec![];
+            let mut mu_err:            Vec<f64> = vec![]; 
+            let mut sigma_err:         Vec<f64> = vec![];
+            let mut height_err:        Vec<f64> = vec![];
+            let mut reduced_chisquare: Vec<f64> = vec![];
+            let mut sigma_noise:       Vec<f64> = vec![];
 
             // Fit each of the peaks with a Gaussian profile
 
@@ -259,7 +272,7 @@ fn main() {
 
                 let model = match model {
                     Ok(res) => res,
-                    Err(_err) => continue,          // Something went wrong, move on to the next peak
+                    Err(_err) => continue,           // Something went wrong, move on to the next peak
                 };
 
                 let problem = LevMarProblemBuilder::new(model)
@@ -272,16 +285,18 @@ fn main() {
                 };
 
 
-                let solution = LevMarSolver::new().fit_with_statistics(problem);
+                let solution = LevMarSolver::default().fit_with_statistics(problem);
                 let (fit_result, fit_statistics) = match solution {
                     Ok(res) => res,
-                    Err(_err) => continue,
+                    Err(_err) => continue,         // Something went wrong, move on to the next peak
                 };
 
                 let nonlinear_params = fit_result.nonlinear_parameters();
                 let linear_params    = fit_result.linear_coefficients().unwrap();
                 let variance_nonlinear_params = fit_statistics.nonlinear_parameters_variance();
                 let variance_linear_params = fit_statistics.linear_coefficients_variance();
+                let reduced_chisq = fit_statistics.reduced_chi2();
+                let std_noise = fit_statistics.regression_standard_error();
 
                 // Verify if the gaussian fit led to a sane result. If so, save the fit parameters.
 
@@ -306,20 +321,26 @@ fn main() {
                     mu_err.push(fitted_mu_err);
                     sigma_err.push(fitted_sigma_err);
                     height_err.push(fitted_height_err);
+
+                    reduced_chisquare.push(reduced_chisq);
+                    sigma_noise.push(std_noise);
                 }   
             }
 
             // Write the fit parameters to a FITS file 
+            // The names were chosen to be consistent with the ThAr line fitting
 
             let fits_table = output_fits_file.create_table(order_fiber_id[0], &descriptions).unwrap();
-            fits_table.write_col(&mut output_fits_file, "offset", &offset).unwrap();
-            fits_table.write_col(&mut output_fits_file, "mu", &mu).unwrap();
+            fits_table.write_col(&mut output_fits_file, "background", &offset).unwrap();
+            fits_table.write_col(&mut output_fits_file, "center", &mu).unwrap();
             fits_table.write_col(&mut output_fits_file, "sigma", &sigma).unwrap();
-            fits_table.write_col(&mut output_fits_file, "height", &height).unwrap();
-            fits_table.write_col(&mut output_fits_file, "offset_err", &offset_err).unwrap();
-            fits_table.write_col(&mut output_fits_file, "mu_err", &mu_err).unwrap();
-            fits_table.write_col(&mut output_fits_file, "sigma_err", &sigma_err).unwrap();
-            fits_table.write_col(&mut output_fits_file, "height_err", &height_err).unwrap();
+            fits_table.write_col(&mut output_fits_file, "amplitude", &height).unwrap();
+            fits_table.write_col(&mut output_fits_file, "err_background", &offset_err).unwrap();
+            fits_table.write_col(&mut output_fits_file, "err_center", &mu_err).unwrap();
+            fits_table.write_col(&mut output_fits_file, "err_sigma", &sigma_err).unwrap();
+            fits_table.write_col(&mut output_fits_file, "err_amplitude", &height_err).unwrap();
+            fits_table.write_col(&mut output_fits_file, "reduced_chisquare", &reduced_chisquare).unwrap();
+            fits_table.write_col(&mut output_fits_file, "sigma_noise", &sigma_noise).unwrap();
 
         }
     }
