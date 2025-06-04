@@ -11,7 +11,7 @@ def gaussianConvolvedWithTopHat(x, c, center, sigma, amplitude, width):
     """
     Evaluate the function that is obtained by a constant + the convolution a gaussian 
 
-        g(x-mu, sigma) = A exp(-(x-mu)^2/sigma^2)
+        g(x-mu, sigma) = A exp(-(x-mu)^2/(2*sigma^2))
 
     and a top hat function 
 
@@ -31,9 +31,9 @@ def gaussianConvolvedWithTopHat(x, c, center, sigma, amplitude, width):
         width:     the width D of the top-hat function
     """
 
-    a = (x-width/2.-center)/sigma 
-    b = (x+width/2.-center)/sigma 
-    return c + 0.5 * amplitude * sigma * np.sqrt(np.pi) * (erf(b) - erf(a))
+    a = (x-width/2.-center)/sigma/np.sqrt(2.)
+    b = (x+width/2.-center)/sigma/np.sqrt(2.)
+    return c + amplitude * sigma * np.sqrt(np.pi/2.) * (erf(b) - erf(a))
   
 
 
