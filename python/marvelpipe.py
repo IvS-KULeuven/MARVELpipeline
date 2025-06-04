@@ -11,7 +11,7 @@ from masterFlat import MasterFlat
 from masterThAr import MasterThAr
 from biasAndDarkCorrection import BiasAndDarkCorrectedScienceFrames
 from mask_fits_image import MaskImageCreator
-from masterFlatOneDimOrders import MasterFlatOneDimOrders
+from acrossOrderSummator import AcrossOrderSummator
 from thArPeakFitting import ThArPeakFitting
 
     
@@ -118,8 +118,8 @@ def oneDimFlatExtraction(config):
     master_flat_path = rootFolderProcessedData + config["OneDimensionalOrderExtractedMasterFlat"]["inputPathMasterFlat"]
     onedim_flat_outputpath = rootFolderProcessedData + config["OneDimensionalOrderExtractedMasterFlat"]["outputPath"]
     twodim_mask_path = rootFolderProcessedData + config["OneDimensionalOrderExtractedMasterFlat"]["inputPathMask"]
-    oneDimOrderFlatExtractor = MasterFlatOneDimOrders()
-    oneDimOrderFlatExtractor.run(master_flat_path, twodim_mask_path, onedim_flat_outputpath)
+    acrossOrderSummator = AcrossOrderSummator()
+    acrossOrderSummator.run(master_flat_path, twodim_mask_path, onedim_flat_outputpath)
 
 
 
@@ -176,16 +176,16 @@ if __name__ == "__main__":
 
     # These are the different steps of the MARVEL data reduction pipeline 
 
-    pipeline_steps = {   1: [masterBias,            'Compute master bias image'],
-                         2: [masterDark,            'Compute master dark image'],
-                         3: [masterFlat,            'Compute master flat image'],
-                         4: [masterThAr,            'Compute master ThAr image'],
-                         5: [biasAndDarkCorrection, 'Correct CCD images for bias and dark'],
-                         6: [maskDetermination,     'Determine 2D mask of the orders'],
-                         7: [oneDimOrderExtraction, 'Extract 1D orders of each fiber of science spectra'],
-                         8: [oneDimFlatExtraction,  'Extract 1D flat profiles from master flat'],
-                         9: [etalonPeakFitting,     'Fit etalon peaks'],
-                        10: [thArPeakFitting,       'Fit ThAr peaks in Master ThAr']}
+    pipeline_steps = {   1: [masterBias,            'Master bias image'],
+                         2: [masterDark,            'Master dark image'],
+                         3: [masterFlat,            'Master flat image'],
+                         4: [masterThAr,            'Master ThAr image'],
+                         5: [biasAndDarkCorrection, 'Bias and dark correction of CCD images'],
+                         6: [maskDetermination,     '2D mask determination of each order'],
+                         7: [oneDimOrderExtraction, 'Optimal 1D order extraction of all orders/fibers'],
+                         8: [oneDimFlatExtraction,  '1D flatfield profile extraction from master flat'],
+                         9: [etalonPeakFitting,     'Etalon peak fitting'],
+                        10: [thArPeakFitting,       'ThAr peak fitting']}
 
 
     # Create some help text when the --help or -h option was specified
