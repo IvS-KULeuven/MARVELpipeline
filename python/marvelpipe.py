@@ -13,6 +13,7 @@ from biasAndDarkCorrection import BiasAndDarkCorrectedScienceFrames
 from mask_fits_image import MaskImageCreator
 from acrossOrderSummator import AcrossOrderSummator
 from thArPeakFitting import ThArPeakFitting
+from wavelengthCalibration import WavelengthCalibration
 
     
 
@@ -168,6 +169,20 @@ def thArPeakFitting(config):
 
 
 
+def wavelengthCalibration(config):
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+    etalon_peak_parameters_paths = [rootFolderProcessedData + path for path in                              \
+                                   config["WavelengthCalibration"]["inputEtalonPeakParametersPath"]]
+    thar_peak_parameters_path = rootFolderProcessedData + config["WavelengthCalibration"]["inputThArPeakParametersPath"]
+    one_dim_optimal_extracted_paths = [rootFolderProcessedData + path for path in config["WavelengthCalibration"]["outputPath"]]
+    wavelengthCalibrator = WavelengthCalibration()
+    wavelengthCalibrator.run(etalon_peak_parameters_paths, thar_peak_parameters_path, one_dim_optimal_extracted_paths)
+
+
+
+
+
+
 
 # To get help, run with:
 #    $ python marvelpipe -h
@@ -185,7 +200,8 @@ if __name__ == "__main__":
                          7: [oneDimOrderExtraction, 'Optimal 1D order extraction of all orders/fibers'],
                          8: [oneDimFlatExtraction,  '1D flatfield profile extraction from master flat'],
                          9: [etalonPeakFitting,     'Etalon peak fitting'],
-                        10: [thArPeakFitting,       'ThAr peak fitting']}
+                        10: [thArPeakFitting,       'ThAr peak fitting'],
+                        11: [wavelengthCalibration, 'Wavelength calibration']}
 
 
     # Create some help text when the --help or -h option was specified
