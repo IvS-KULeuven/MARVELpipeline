@@ -462,7 +462,15 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
                     "inputPath": oneDimThArOrdersPath,
                     "outputPath": tharPeakFitParametersPath, 
                     "vettedThArLineListPath": "/RawData/vetted_thar_linelist.csv"
+                  },
+
+                  "WavelengthCalibration":
+                  {
+                    "inputEtalonPeakParametersPath": etalonPeakFitParametersPath,
+                    "inputThArPeakParametersPath": tharPeakFitParametersPath,
+                    "outputPath": oneDimScienceOrdersPaths
                   }
+
                  }
 
 
