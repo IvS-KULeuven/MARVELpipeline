@@ -1,6 +1,5 @@
 import numpy as np
 from astropy.io import fits
-from astropy.io.fits import Header
 import tools
 
 
@@ -68,11 +67,12 @@ class AcrossOrderSummator:
             max_values = np.array(max_values)
             sum_values = np.array(sum_values)
 
-            coldefs = fits.ColDefs([fits.Column(name='x_pixel',  format='D', array=xpixel),             \
-                                    fits.Column(name='ridge', format='D', array=max_values),            \
+            coldefs = fits.ColDefs([fits.Column(name='x_pixel',    format='D', array=xpixel),             \
+                                    fits.Column(name='ridge',      format='D', array=max_values),         \
                                     fits.Column(name='integrated', format='D', array=sum_values) ])
 
-            header = Header({'EXTNAME': f"order: {order}, fiber: {fiber}"})
+            header = fits.Header()
+            header['EXTNAME'] = f"order: {order}, fiber: {fiber}"
             new_table_hdu = fits.BinTableHDU.from_columns(columns=coldefs, header=header)
             hdu_list.append(new_table_hdu)
 
