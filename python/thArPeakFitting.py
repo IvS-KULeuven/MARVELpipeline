@@ -89,8 +89,6 @@ class ThArPeakFitting:
         err_sigma = []                          # Uncertainty on sigma                                [pix]
         amplitude = []                          # Amplitude of the fitted gaussian profile            []
         err_amplitude = []                      # Uncertainty on ampl                                 []
-        width = []                              # The width of the top hat function (if selected)     [pix]
-        err_width = []                          # Uncertainty on the width                            [pix]
         background = []                         # Level of the fitted constant background             []
         err_background = []                     # Uncertainty on background                           []
         initial_center = []                     # Initial estimate of the center of the gaussian      [pix]
