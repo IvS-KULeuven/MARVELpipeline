@@ -115,7 +115,6 @@ class ThArPeakFitting:
             match = re.match(r'order: (\d+), fiber: \d+', table_name)
             
             if match is None:
-                # This happens when we have e.g. "order: 50, mean"
                 continue
             else:
                 order = int(match.group(1))
