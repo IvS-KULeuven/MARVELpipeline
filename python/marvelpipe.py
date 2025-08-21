@@ -1,4 +1,6 @@
 
+import os
+import inspect
 import time
 from datetime import datetime
 import yaml
@@ -17,21 +19,95 @@ from wavelengthCalibration import WavelengthCalibration
 
     
 
+def timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+    """
+    Verify if a pipeline step needs to be redone or not. This is the case when either
+    the executable(s) or the input paths have a modification date more recent than one 
+    of the output files, or, if the outputfiles don't exist yet.
 
-def masterBias(config):
+    INPUT: 
+        - executables: list of strings containing paths to executables, or list of Python objects 
+        - inputPaths:  list of strings containing paths to inputfiles 
+        - outputPaths: list of strings containing paths to outputfiles
+
+    OUTPUT:
+        True if the outputPaths don't need to be recomputed, False otherwise
+    """
+
+    timestampsImplyNoNeedToRecompute = True
+    needToRecompute = False
+
+    # Check if the outputfiles exist. If not then we need to compute them in the first place
+
+    for path in outputPaths:
+        if not os.path.exists(path):
+            return needToRecompute
+    
+    # Check if an inputfile has a more recent date than any of the outputfiles.
+    # If so, we need to recompute the output files.
+
+    for inputPath in inputPaths:
+        lastModificationTimeInputPath = os.path.getmtime(inputPath)
+        for outputPath in outputPaths:
+            lastModificationTimeOutputPath = os.path.getmtime(outputPath)
+            if lastModificationTimeInputPath > lastModificationTimeOutputPath:
+                return needToRecompute
+
+    # The Check if any of the files containing the executables has a more recent date than any of the outputfiles
+    # If so, we need to recompute the output files.
+
+    for executable in executables:
+        if isinstance(executable, str):
+            # We're dealing with a path to an executable (e.g. compiled from Rust). Check its modification date.
+            lastModificationTimeExecutable = os.path.getmtime(executable)
+        else:
+            # We're dealing with Python executables or classes. Find out in which Python file 
+            # they are defined, and check the modification date of that file.
+            modulePath = inspect.getfile(executable)
+            lastModificationTimeExecutable = os.path.getmtime(modulePath)
+
+        # Compare the modification date of the executable to the one of each of the outputfiles 
+
+        for outputPath in outputPaths:
+            lastModificationTimeOutputPath = os.path.getmtime(outputPath)
+            if lastModificationTimeExecutable > lastModificationTimeOutputPath:
+                return needToRecompute
+
+    # If we arrive here, there is no need to recompute the output files
+
+    return timestampsImplyNoNeedToRecompute
+
+
+
+
+
+
+
+
+
+def masterBias(config, enforceRecomputation=False):
 
     rootFolderRawData  = config["Configuration"]["rootFolderRawData"]
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
     relativeBiasImagePaths = config["MasterBiasImage"]["inputPath"]
     absoluteBiasImagePaths = [ rootFolderRawData + path for path in relativeBiasImagePaths]
     absoluteMasterBiasImagePath = rootFolderProcessedData + config["MasterBiasImage"]["outputPath"]
-    masterB = MasterBias(BiasImages=absoluteBiasImagePaths)
-    masterB.run(absoluteMasterBiasImagePath)
+
+    executables   = [MasterBias]
+    inputPaths  = absoluteBiasImagePaths
+    outputPaths = [absoluteMasterBiasImagePath]
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        masterB = MasterBias(BiasImages=absoluteBiasImagePaths)
+        masterB.run(absoluteMasterBiasImagePath)
 
 
 
 
-def masterDark(config):
+
+
+def masterDark(config, enforceRecomputation=False):
 
     rootFolderRawData  = config["Configuration"]["rootFolderRawData"]
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
@@ -39,13 +115,23 @@ def masterDark(config):
     master_bias_params = config["MasterBiasImage"]
     raw_dark_paths = [ rootFolderRawData + path for path in master_dark_params["inputPath"] ]
     master_bias_path = rootFolderProcessedData + master_bias_params["outputPath"]
-    masterDark = MasterDark()
-    masterDark.run(raw_dark_paths, master_bias_path, rootFolderProcessedData + master_dark_params["outputPath"])
+    master_dark_path = rootFolderProcessedData + master_dark_params["outputPath"]
+    
+    executables = [MasterDark]
+    inputPaths = raw_dark_paths + [master_bias_path]
+    outputPaths = [master_dark_path]
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        masterDark = MasterDark()
+        masterDark.run(raw_dark_paths, master_bias_path, master_dark_path)
 
 
 
 
-def masterFlat(config):
+
+
+def masterFlat(config, enforceRecomputation=False):
 
     rootFolderRawData  = config["Configuration"]["rootFolderRawData"]
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
@@ -56,13 +142,22 @@ def masterFlat(config):
     master_bias_path = rootFolderProcessedData + bias_params["outputPath"]
     master_dark_path = rootFolderProcessedData + dark_params["outputPath"]
     master_flat_path = rootFolderProcessedData + flat_params["outputPath"] 
-    masterFlat = MasterFlat()
-    masterFlat.run(raw_flat_paths, master_bias_path, master_dark_path, outputFilePath=master_flat_path)
+
+    executables = [MasterFlat]
+    inputPaths = raw_flat_paths + [master_bias_path, master_dark_path]
+    outputPaths = [master_flat_path]
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        masterFlat = MasterFlat()
+        masterFlat.run(raw_flat_paths, master_bias_path, master_dark_path, outputFilePath=master_flat_path)
 
 
 
 
-def masterThAr(config):
+
+
+def masterThAr(config, enforceRecomputation=False):
 
     rootFolderRawData  = config["Configuration"]["rootFolderRawData"]
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
@@ -72,14 +167,23 @@ def masterThAr(config):
     raw_ThAr_paths = [ rootFolderRawData + path for path in masterThAr_params["inputPath"] ]
     master_bias_path = rootFolderProcessedData + masterbias_params["outputPath"]
     master_dark_path = rootFolderProcessedData + masterdark_params["outputPath"]
-    ThAr_output_path = rootFolderProcessedData + masterThAr_params["outputPath"]
-    masterThAr = MasterThAr()
-    masterThAr.run(raw_ThAr_paths, master_bias_path, master_dark_path, ThAr_output_path)
+    master_thar_path = rootFolderProcessedData + masterThAr_params["outputPath"]
+
+    executables = [MasterThAr]
+    inputPaths = raw_ThAr_paths + [master_bias_path, master_dark_path]
+    outputPaths = [master_thar_path]
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        masterThAr = MasterThAr()
+        masterThAr.run(raw_ThAr_paths, master_bias_path, master_dark_path, master_thar_path)
 
 
 
 
-def biasAndDarkCorrection(config):
+
+
+def biasAndDarkCorrection(config, enforceRecomputation=False):
 
     rootFolderRawData  = config["Configuration"]["rootFolderRawData"]
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
@@ -90,63 +194,115 @@ def biasAndDarkCorrection(config):
     master_bias_path = rootFolderProcessedData + bias_params["outputPath"]
     master_dark_path = rootFolderProcessedData + dark_params["outputPath"]
     output_science_paths = [rootFolderProcessedData + path for path in science_params["outputPath"]]
-    calibration = BiasAndDarkCorrectedScienceFrames()
-    calibration.run(raw_science_paths, master_bias_path, master_dark_path, outputPaths=output_science_paths)
+
+    executables = [BiasAndDarkCorrectedScienceFrames]
+    inputPaths = raw_science_paths + [master_bias_path, master_dark_path]
+    outputPaths = output_science_paths
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        subtractor = BiasAndDarkCorrectedScienceFrames()
+        subtractor.run(raw_science_paths, master_bias_path, master_dark_path, outputPaths=output_science_paths)
 
 
 
 
 
-def maskDetermination(config):
-    subprocess.run(["./pipeline/target/release/2dmaskdetermination", "--configpath", config['origin']])
+
+
+def maskDetermination(config, enforceRecomputation=False):
+    executablePath = "./pipeline/target/release/2dmaskdetermination" 
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+    master_flat_path = rootFolderProcessedData + config['TwoDimensionalOrderMaskTracing']['inputPath']
+    mask_path = rootFolderProcessedData + config['TwoDimensionalOrderMaskTracing']['outputPath']
+
+    if not timestampsImplyNoNeedToRecomputeOutput([executablePath], [master_flat_path], [mask_path]):
+        subprocess.run([executablePath, "--configpath", config['origin']])
 
     # The following serves to past the masks into a fits image that can be visualized for quality control
+
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
     mask_visualization_params = config["TwoDimensionalOrderMaskVisualisation"]
     inputPath = rootFolderProcessedData + mask_visualization_params["inputPath"]
     outputPath = rootFolderProcessedData + mask_visualization_params["outputPath"]
-    maskImageCreator = MaskImageCreator()
-    maskImageCreator.run(inputPath, outputPath)
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput([MaskImageCreator], [inputPath], [outputPath]):
+        return
+    else:
+        maskImageCreator = MaskImageCreator()
+        maskImageCreator.run(inputPath, outputPath)
 
 
 
 
 
 
-def oneDimFlatExtraction(config):
+def oneDimFlatExtraction(config, enforceRecomputation=False):
 
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
     master_flat_path = rootFolderProcessedData + config["OneDimensionalOrderExtractedMasterFlat"]["inputPathMasterFlat"]
+    twodim_mask_path = rootFolderProcessedData + config["TwoDimensionalOrderMaskTracing"]["outputPath"]
     onedim_flat_outputpath = rootFolderProcessedData + config["OneDimensionalOrderExtractedMasterFlat"]["outputPath"]
-    twodim_mask_path = rootFolderProcessedData + config["OneDimensionalOrderExtractedMasterFlat"]["inputPathMask"]
-    acrossOrderSummator = AcrossOrderSummator()
-    acrossOrderSummator.run(master_flat_path, twodim_mask_path, onedim_flat_outputpath)
+
+    executables = [AcrossOrderSummator]
+    inputPaths = [master_flat_path, twodim_mask_path]
+    outputPaths = [onedim_flat_outputpath]
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        acrossOrderSummator = AcrossOrderSummator()
+        acrossOrderSummator.run(master_flat_path, twodim_mask_path, onedim_flat_outputpath)
 
 
 
 
 
 
-def oneDimOrderExtraction(config):
-    capture = subprocess.run(["./pipeline/target/release/1dflatrelativeorderextraction", "--configpath",  \
-                              config['origin']], capture_output=True, text=True)
-    if capture.stdout != "":
-        print(capture.stdout)
-    if capture.stderr != "":
-        print(capture.stderr)
+def oneDimOrderExtraction(config, enforceRecomputation=False):
+
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+    master_dark_path = rootFolderProcessedData + config["MasterDarkImage"]["outputPath"]
+    master_flat_path = rootFolderProcessedData + config["MasterFlatImage"]["outputPath"]
+    twodim_mask_path = rootFolderProcessedData + config["TwoDimensionalOrderMaskTracing"]["outputPath"]
+    bias_subtracted_science_paths = [rootFolderProcessedData + path for path in config["OptimalOrderExtraction"]["inputPath"]]
+    onedim_order_extracted_outputpaths = [rootFolderProcessedData + path for path in config["OptimalOrderExtraction"]["outputPath"]]
+
+    executablePath = "./pipeline/target/release/1dflatrelativeorderextraction"
+    executables = [executablePath]
+    inputPaths = [master_dark_path, master_flat_path, twodim_mask_path] + bias_subtracted_science_paths
+    outputPaths = onedim_order_extracted_outputpaths
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        capture = subprocess.run([executablePath, "--configpath", config['origin']], capture_output=True, text=True)
+        if capture.stdout != "":
+            print(capture.stdout)
+        if capture.stderr != "":
+            print(capture.stderr)
 
 
 
 
 
 
-def etalonPeakFitting(config):
-    capture = subprocess.run(["./pipeline/target/release/fitetalonpeaks", "--configpath", config['origin']],  \
-                             capture_output=True, text=True)
-    if capture.stdout != "":
-        print(capture.stdout)
-    if capture.stderr != "":
-        print(capture.stderr)
+def etalonPeakFitting(config, enforceRecomputation=False):
+
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+
+    executablePath = "./pipeline/target/release/fitetalonpeaks"
+    executables = [executablePath]
+    inputPaths = [rootFolderProcessedData + path for path in config["EtalonPeakFitting"]["inputPath"]]
+    outputPaths = [rootFolderProcessedData + path for path in config["EtalonPeakFitting"]["outputPath"]]
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        capture = subprocess.run([executablePath, "--configpath", config['origin']], capture_output=True, text=True)
+        if capture.stdout != "":
+            print(capture.stdout)
+        if capture.stderr != "":
+            print(capture.stderr)
 
 
 
@@ -154,14 +310,22 @@ def etalonPeakFitting(config):
 
 
 
-def thArPeakFitting(config):
+def thArPeakFitting(config, enforceRecomputation=False):
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
     rootFolderRawData = config["Configuration"]["rootFolderRawData"]
     master_thar_1dorders_path = rootFolderProcessedData + config["ThArPeakFitting"]["inputPath"]
     thar_peak_fitting_outputpath = rootFolderProcessedData + config["ThArPeakFitting"]["outputPath"]
     thar_vetted_line_list_path = rootFolderRawData + config["ThArPeakFitting"]["vettedThArLineListPath"]
-    thArPeakFitter = ThArPeakFitting()
-    thArPeakFitter.run(master_thar_1dorders_path, thar_peak_fitting_outputpath, thar_vetted_line_list_path)
+   
+    executables = [ThArPeakFitting]
+    inputPaths = [master_thar_1dorders_path, thar_vetted_line_list_path]
+    outputPaths = [thar_peak_fitting_outputpath]
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        thArPeakFitter = ThArPeakFitting()
+        thArPeakFitter.run(master_thar_1dorders_path, thar_peak_fitting_outputpath, thar_vetted_line_list_path)
 
 
 
@@ -169,14 +333,27 @@ def thArPeakFitting(config):
 
 
 
-def wavelengthCalibration(config):
+def wavelengthCalibration(config, enforceRecomputation=False):
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
     etalon_peak_parameters_paths = [rootFolderProcessedData + path for path in                              \
-                                   config["WavelengthCalibration"]["inputEtalonPeakParametersPath"]]
-    thar_peak_parameters_path = rootFolderProcessedData + config["WavelengthCalibration"]["inputThArPeakParametersPath"]
+                                    config["WavelengthCalibration"]["inputPathEtalonPeakParameters"]]
+    thar_peak_parameters_path = rootFolderProcessedData + config["WavelengthCalibration"]["inputPathThArPeakParameters"]
     one_dim_optimal_extracted_paths = [rootFolderProcessedData + path for path in config["WavelengthCalibration"]["outputPath"]]
-    wavelengthCalibrator = WavelengthCalibration()
-    wavelengthCalibrator.run(etalon_peak_parameters_paths, thar_peak_parameters_path, one_dim_optimal_extracted_paths)
+
+
+    # The wavelength calibration is added to the 1D optimally extracted orders FITS files, so the latter 
+    # serve both as input and output files 
+
+    executables = [WavelengthCalibration]
+    inputPaths = etalon_peak_parameters_paths + [thar_peak_parameters_path] + one_dim_optimal_extracted_paths
+    outputPaths = one_dim_optimal_extracted_paths
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        wavelengthCalibrator = WavelengthCalibration()
+        wavelengthCalibrator.run(etalon_peak_parameters_paths, thar_peak_parameters_path, one_dim_optimal_extracted_paths)
+
 
 
 
@@ -230,13 +407,18 @@ if __name__ == "__main__":
     parser.add_argument('configfile', help='YAML configuration file')  
     parser.add_argument('-f', '--first', default=1, type=int, required=False, help='First pipeline step to execute')
     parser.add_argument('-l', '--last', default=len(pipeline_steps), type=int, required=False, help='Last pipeline step to execute')
+    parser.add_argument('-r', '--recompute', action='store_true', help="Enforce recomputation of all pipeline output")
 
+    
     args = parser.parse_args()
     if args.first < 0:
         args.first = 0
     if args.last > len(pipeline_steps):
         args.last = len(pipeline_steps)
 
+    # Check if the all pipeline output should be recomputed, even if the file timestamps normally suggest we can avoid it
+
+    enforceRecomputation = args.recompute
 
     # Load the yaml file with the pipeline configuration into a dictionary
 
@@ -264,19 +446,22 @@ if __name__ == "__main__":
     print(f" - {num_raw_science} raw science images")
     print("\nRunning pipeline:")
 
+    tbegin = time.time()
     for istep in range(args.first, args.last+1):
         pipeline_step, description = pipeline_steps[istep]
 
         print("Step {0:2d}: {1}".format(istep, description).ljust(70, ' '), end=' ')
         t1 = time.time()
-        pipeline_step(config)
+        pipeline_step(config, enforceRecomputation)
         t2 = time.time()
         print("[{:.1f} s]".format(t2-t1))
 
+    tend = time.time()
 
     # That's it!
 
-    print("Ready.")
+    print("Ready.".ljust(70, ' '), end=' ')
+    print("[{:.1f} s]".format(tend - tbegin))
 
 
 
