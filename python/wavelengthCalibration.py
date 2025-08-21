@@ -1,9 +1,7 @@
 import re
-from pathlib import Path
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-import lmfit
 from astropy.io import fits
 
 
@@ -98,11 +96,17 @@ class WavelengthCalibration:
                 orderwave = X @ coefficients                                               # wavelength * orders
                 wavelength = orderwave * 10000 / orders                                    # [nm]
 
-                # Add this wavelength array as a new column to the binary table
+                # If there was already a wavelength column in the binary table, replace it. Otherwise, add it.
 
-                new_column = fits.Column(name='wavelength', format='D', array=wavelength) 
-                hdu_list[ihdu].columns.add_col(new_column)
+                if 'wavelength' in hdu_list[ihdu].columns.names:
+                    hdu_list[ihdu].data['wavelength'] = wavelength
+                else:
+                    new_column = fits.Column(name='wavelength', format='D', array=wavelength) 
+                    hdu_list[ihdu].columns.add_col(new_column)
+                    
     
+            # Save everything back to the FITS file
+
             hdu_list.flush()
 
 
