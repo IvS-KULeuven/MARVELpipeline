@@ -2,7 +2,7 @@ use std::path::Path;
 use std::fs;
 use fitsio::FitsFile;
 use fitsio::tables::{ColumnDescription, ColumnDataType};
-use ndarray::{ArrayD, Array1, Axis, s};
+use ndarray::{ArrayD, Axis, s};
 use itertools::izip;
 use clap::Parser;
 use configuration::parse_file;
@@ -83,10 +83,6 @@ fn main() {
         let science_image: CCDImageType = hdu.read_image(&mut fitsfile).unwrap();
 
         // Do the flat-relative optimal extraction using the method of Zechmeister et al. (2014)
-
-        let mut mean_spectrum = Array1::<f64>::zeros(num_rows_ccd);    // For a given order, the mean spectrum averaged over all science fibers
-        let mut num_fibers = Array1::<u8>::zeros(num_rows_ccd);        // Given an order, for each pixel, how many fibers contributed to the mean spectrum?
-
 
         // Set up the output directory
 
@@ -179,69 +175,11 @@ fn main() {
                     xpixel.push(irow as u32);
 
                 }
-
             }
                 
             hdu.write_col(&mut fitsfile, format!("x_pixel"),  &xpixel).unwrap();
             hdu.write_col(&mut fitsfile, format!("spectrum"), &spectrum).unwrap();
 
-            // Compute the mean spectrum per order over all 4 science fibers.
-            // Note that the spectra of the same order but from different fibers may not have all the same length,
-            // this can differ a few pixels, depending on the mask.
-        
-            if fiber == 1 {                                                  
-                // Starting with another wavelength calibration fiber signals a new order.
-                // First process the mean spectrum of the prevous order and save it.
-
-                // Crop the mean spectrum to those pixels for which all 4 science fibers are available.
-
-                let fiber_x_description = ColumnDescription::new("x_pixel")
-                    .with_type(ColumnDataType::Int)
-                    .create()
-                    .unwrap();
-
-                let fiber_science_description = ColumnDescription::new("spectrum")
-                    .with_type(ColumnDataType::Float)
-                    .create()
-                    .unwrap();
-
-                let descriptions = [fiber_x_description, fiber_science_description];
-
-                hdu = fitsfile.create_table(format!("order: {}, mean", order).to_string(), &descriptions).unwrap();
-
-                let mut cropped_mean_spectrum: Vec::<f64> = Vec::new();
-                let mut cropped_xpixel: Vec::<f64> = Vec::new();
-                
-                for irow in 0..num_rows_ccd {
-                    if num_fibers[irow] == 4 {
-                        cropped_mean_spectrum.push(mean_spectrum[irow] / 4.0);
-                        cropped_xpixel.push(irow as f64);
-                    }
-                }
-
-                // Add the mean spectrum to the output fits file
-
-                hdu.write_col(&mut fitsfile, "x_pixel", &cropped_xpixel).unwrap();
-                hdu.write_col( &mut fitsfile, "spectrum", &cropped_mean_spectrum).unwrap();
-
-                // Reset the arrays to accommodate the current order. Fiber == 1 is the wavelength calibration order, 
-                // so we can skip this one.
-
-                mean_spectrum.iter_mut().for_each(|x| *x = 0.0);
-                num_fibers.iter_mut().for_each(|x| *x = 0);
-
-            } else {
-
-                // We're dealing with a science order: contribute to the mean
-
-                for (n, irow) in xpixel.iter().enumerate() {
-                    mean_spectrum[*irow as usize] += spectrum[n];
-                    num_fibers[*irow as usize] += 1;
-                }
-            }
         }
-        
-        
-
     }
 }
