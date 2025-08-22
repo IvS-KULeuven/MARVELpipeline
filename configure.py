@@ -92,8 +92,8 @@ def verifyInputfiles(filename, rootFolderRawData):
 
 def createCalibrationOutputPath(inputPaths):
     """
-    Function that generates one output path given a list of calibration file. This can
-    be either Bias, Flatfield, Dark, or ThAr image files
+    Function that generates one output path given a list of calibration files. 
+    These can be either Bias, Flatfield, Dark, or ThAr image files.
 
     Parameters:
         inputPaths: List of paths that correspond to raw bias/flat images
@@ -146,7 +146,7 @@ def createCalibrationOutputPath(inputPaths):
 
 
 
-def createScienceOutputPath(inputPaths):
+def createBiasAndDarkSubtractedScienceOutputPath(inputPaths):
     """
     Function that generates one output path given a list of science images.
 
@@ -226,23 +226,6 @@ def createScience2DordersOutputPath(scienceImagePaths):
 
 
 
-def createThAr2DordersOutputPath(masterThArPath):
-    """
-    Create a list with the paths to the ThAr 2D orders
-
-    Parameters:
-        masterThArPath: string: path to the masterThArPath
-
-    Output: 
-        string: path to the FITS file with the 2D orders of the master ThAr image
-    """
-    root = "/ProcessedData/ExtractedOrders/ThAr/"
-    outputPath = root + Path(masterThArPath).stem + "_2d_orders.fits"
-
-    return outputPath
-    
-
-
 
 
 
@@ -269,6 +252,7 @@ def createScienceOptimalOrderExtractionOutputPath(bias_subtracted_paths):
     
     
     
+
 
 
 
@@ -356,17 +340,69 @@ def createThArPeakFittingOutputPath(oneDimThArOrdersPath):
 
 
 
+
+
+
+
+def createVradTemplateOutputPath(scienceImagesForVradTemplate):
+    """
+    Create the path that contains the B-spline coefficients of the empirical template that
+    is used to compute the radial velocity against.
+    """
+
+    root = "/ProcessedData/RadialVelocity/"
+    timestamps = [Path(path).stem[:15] for path in scienceImagesForVradTemplate]
+    timestamps.sort()
+    outputPath = root + timestamps[0] + "_template.fits"
+    return outputPath
+
+
+
+
+
+
+
+
+
+def createRadialVelocitiesPath(oneDimScienceOrdersPaths):
+    """
+    Create the path of the csv file containing the radial velocities of each given spectrum
+
+    Input:
+        - oneDimScienceOrdersPaths: list of strings containing the paths of the FITS files with 
+                                    the one-dimensional optimally extracted orders. 
+        
+    Output:
+        - path to the file containing the radial velocities of each of the input spectra
+    """
+
+    root = "/ProcessedData/RadialVelocity/"
+
+    # Path example: 20230614T194204_ESSSS_H_0600_1d_orders.fits
+
+    timestamps = [Path(path).stem[:15] for path in oneDimScienceOrdersPaths]
+    timestamps.sort()
+    outputPath = root + "vrad_" + timestamps[0] + "_" + timestamps[-1] + ".csv"
+    return outputPath
+
+
+
+
+
+
+
+
+
+
 def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedData, outputfile="config.yaml"):
     """
     Create the dvc input file that can be used to run dvc.
 
     Parameters:
-        yaml_input: Dict with the paths to the raw calibration images and the
-                    science images.
-        rootFolderRawData: Full path to the base folder of the raw images. 
+        yaml_input:              Dict with the paths to the raw calibration images and the science images.
+        rootFolderRawData:       Full path to the base folder of the raw images. 
         rootFolderProcessedData: Full path to the base folder of the outputfiles. 
-        outputfile: Name of the path to the pipeline config file. If none is give it
-                   uses the default "config.yaml" name.
+        outputfile:              Name of the path to the pipeline config file. If none is give it uses the default "config.yaml" name.
 
     Example:
         create_dvc_inputfile("inputfile.yaml", outputfile="config.yaml")
@@ -377,7 +413,8 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
     masterDarkPath = createCalibrationOutputPath(yaml_input["rawDarkImages"])
     masterFlatPath = createCalibrationOutputPath(yaml_input["rawFlatImages"])
     masterThArPath = createCalibrationOutputPath(yaml_input["rawThArImages"])
-    biasAndDarkSubtractedSciencePaths = createScienceOutputPath(yaml_input["rawScienceImages"])
+    biasAndDarkSubtractedSciencePaths = createBiasAndDarkSubtractedScienceOutputPath(yaml_input["rawScienceImages"])
+    indicesScienceImagesForVradTemplate = yaml_input["indicesOfrawScienceImagesForVradTemplate"]
 
     smoothMasterPath            = createMaskOutputPathPrefix(masterFlatPath) + "_smoothed_master_flat.fits"
     maskBoundariesPath          = createMaskOutputPathPrefix(masterFlatPath) + "_2d_mask_boundaries.fits"
@@ -387,6 +424,9 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
     oneDimThArOrdersPath        = createThArOptimalOrderExtractionOutputPath(masterThArPath)
     etalonPeakFitParametersPath = createEtalonPeakFittingOutputPath(oneDimScienceOrdersPaths)
     tharPeakFitParametersPath   = createThArPeakFittingOutputPath(oneDimThArOrdersPath)
+    vradTemplateInputPaths      = [oneDimScienceOrdersPaths[n] for n in indicesScienceImagesForVradTemplate]
+    vradTemplateOutputPath      = createVradTemplateOutputPath(vradTemplateInputPaths)
+    radialVelocitiesPath        = createRadialVelocitiesPath(oneDimScienceOrdersPaths)
     
 
     config_yaml = {"Configuration":
@@ -466,9 +506,22 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
 
                   "WavelengthCalibration":
                   {
-                    "inputEtalonPeakParametersPath": etalonPeakFitParametersPath,
-                    "inputThArPeakParametersPath": tharPeakFitParametersPath,
+                    "inputPathEtalonPeakParameters": etalonPeakFitParametersPath,
+                    "inputPathThArPeakParameters": tharPeakFitParametersPath,
                     "outputPath": oneDimScienceOrdersPaths
+                  },
+
+                  "TemplateConstruction":
+                  {
+                    "inputSpectraForTemplatePath": vradTemplateInputPaths, 
+                    "outputPath": vradTemplateOutputPath
+                  },
+
+                  "RadialVelocityExtraction":
+                  {
+                    "inputPathScienceSpectra": oneDimScienceOrdersPaths,
+                    "inputPathTemplate": vradTemplateOutputPath,
+                    "outputPath": radialVelocitiesPath
                   }
 
                  }
@@ -501,7 +554,13 @@ if __name__ == "__main__":
     else:
         rootFolderRawData = sys.argv[3]
         rootFolderProcessedData = sys.argv[4]
-        yamlInput = verifyInputfiles(sys.argv[1], rootFolderRawData)
+
+        with open(sys.argv[1], 'r') as stream:
+            try:
+                yamlInput = yaml.safe_load(stream)
+            except yaml.YAMLError as exception:
+                print(exception)
+
         yamlOutputFile = sys.argv[2]
 
     create_yaml_configfile(yamlInput, rootFolderRawData, rootFolderProcessedData, outputfile=yamlOutputFile)
