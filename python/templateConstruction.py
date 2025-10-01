@@ -47,8 +47,6 @@ class TemplateSpectrum:
         # Part 1: Model the reference spectrum with a B-spline
         #-----------------------------------------------------
 
-        print("Part 1: modeling the reference spectrum with a B-spline")
-
         # Get the list of FITS hdu's of the reference spectrum
 
         hdu_list = fits.open(spectrum_input_paths[index_reference_spectrum])
@@ -113,8 +111,6 @@ class TemplateSpectrum:
         # Part 2: Compute the Doppler shift and the continuum of each spectrum w.r.t. to reference spectrum 
         #--------------------------------------------------------------------------------------------------
 
-        print("Part 2: computing vrad and continuum of all other spectra")
-
         # Loop over all other (i.e. not the reference one) spectra, and compute the vrad w.r.t. the reference spectrum.
         # The variable continuum_coefficients is a list so that
         #    continuum_coefficients[3][70][2]
@@ -127,8 +123,6 @@ class TemplateSpectrum:
         global_vrad = np.zeros(num_spectrum_input_paths)
 
         for ispectrum, inputpath in enumerate(spectrum_input_paths):
-
-            print("Spectrum #: ", ispectrum)
 
             if ispectrum == index_reference_spectrum:
                 continue
@@ -205,13 +199,9 @@ class TemplateSpectrum:
         #         the reference spectrum and fit a B-spline.
         #-----------------------------------------------------------------------------------------------
 
-        print("Part 3: B-spline fitting all other spectra")
-
         bspline_info = [{} for n in range(num_spectrum_input_paths)]
 
         for ispectrum, inputpath in enumerate(spectrum_input_paths):
-
-            print("Spectrum #: ", ispectrum)
 
             # If we happen to do deal with the reference spectrum itself, there is no need to redo all the B-spline modelling
             # as we already did it. Simply copy our previous results.
