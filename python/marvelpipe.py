@@ -16,7 +16,7 @@ from mask_fits_image import MaskImageCreator
 from acrossOrderSummator import AcrossOrderSummator
 from thArPeakFitting import ThArPeakFitting
 from wavelengthCalibration import WavelengthCalibration
-
+from templateConstruction import TemplateSpectrum 
     
 
 def timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
@@ -333,6 +333,7 @@ def thArPeakFitting(config, enforceRecomputation=False):
 
 
 
+
 def wavelengthCalibration(config, enforceRecomputation=False):
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
     etalon_peak_parameters_paths = [rootFolderProcessedData + path for path in                              \
@@ -360,6 +361,31 @@ def wavelengthCalibration(config, enforceRecomputation=False):
 
 
 
+def templateSpectrumConstruction(config, enforceRecomputation=False):
+
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+
+    executables = [TemplateSpectrum]
+    inputPaths = [rootFolderProcessedData + "/" + path for path in config["TemplateConstruction"]["inputPath"]]
+    outputPaths = [rootFolderProcessedData + "/" + config["TemplateConstruction"]["outputPath"]]
+    index_best_spectrum_for_template = int(config["TemplateConstruction"]["indexOfBestSpectrumForTemplate"])
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        template = TemplateSpectrum.create_template(inputPaths, index_best_spectrum_for_template, spline_degree=3, smoothing=0.3)
+        template.persist(outputPaths[0])
+
+
+
+
+
+
+
+
+
+
+
 
 # To get help, run with:
 #    $ python marvelpipe -h
@@ -368,17 +394,18 @@ if __name__ == "__main__":
 
     # These are the different steps of the MARVEL data reduction pipeline 
 
-    pipeline_steps = {   1: [masterBias,            'Master bias image'],
-                         2: [masterDark,            'Master dark image'],
-                         3: [masterFlat,            'Master flat image'],
-                         4: [masterThAr,            'Master ThAr image'],
-                         5: [biasAndDarkCorrection, 'Bias and dark correction of CCD images'],
-                         6: [maskDetermination,     '2D mask determination of each order'],
-                         7: [oneDimOrderExtraction, 'Optimal 1D order extraction of all orders/fibers'],
-                         8: [oneDimFlatExtraction,  '1D flatfield profile extraction from master flat'],
-                         9: [etalonPeakFitting,     'Etalon peak fitting'],
-                        10: [thArPeakFitting,       'ThAr peak fitting'],
-                        11: [wavelengthCalibration, 'Wavelength calibration']}
+    pipeline_steps = {   1: [masterBias,                    'Master bias image'],
+                         2: [masterDark,                    'Master dark image'],
+                         3: [masterFlat,                    'Master flat image'],
+                         4: [masterThAr,                    'Master ThAr image'],
+                         5: [biasAndDarkCorrection,         'Bias and dark correction of CCD images'],
+                         6: [maskDetermination,             '2D mask determination of each order'],
+                         7: [oneDimOrderExtraction,         'Optimal 1D order extraction of all orders/fibers'],
+                         8: [oneDimFlatExtraction,          '1D flatfield profile extraction from master flat'],
+                         9: [etalonPeakFitting,             'Etalon peak fitting'],
+                        10: [thArPeakFitting,               'ThAr peak fitting'],
+                        11: [wavelengthCalibration,         'Wavelength calibration'],
+                        12: [templateSpectrumConstruction,  'Template spectrum construction']}
 
 
     # Create some help text when the --help or -h option was specified
