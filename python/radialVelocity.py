@@ -9,6 +9,31 @@ from specutils.analysis import correlation
 
 
 
+class RadialVelocityExtractor: 
+    """
+    Class that computes the radial velocity from the wavelength calibrated 1D optimally extracted spectra
+    """
+
+    def __init__(self):
+        pass
+
+
+
+    def run(self, one_dim_optimally_extracted_spectra_paths, template_path, rv_output_path):
+        """
+
+        Input:
+            - one_dim_optimallly_extracted_spectra_paths: list of absolute paths to the FITS files with the 1D optimally extracted orders
+            - template_path:                              absolute path to the FITS file containing the template 
+            - rv_output_path:                             absolute path to the csv file that will contain the radial velocities
+        """
+
+        pass
+
+
+
+
+
 
 
 
