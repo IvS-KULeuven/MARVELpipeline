@@ -39,5 +39,12 @@ rawScienceImages:
   - RawData/ScienceFrames/20230614T193615_ESSSS_H_0600.fits
   - RawData/ScienceFrames/20230614T194204_ESSSS_H_0600.fits
   - RawData/ScienceFrames/20230614T194736_ESSSS_H_0600.fits
-indicesOfrawScienceImagesForVradTemplate:  [3,4,5,6]
+rawScienceImagesForVradTemplate:  
+  - RawData/ScienceFrames/20230507T074625_ESSSS_H_0300.fits
+  - RawData/ScienceFrames/20230507T075024_ESSSS_H_0300.fits
+  - RawData/ScienceFrames/20230507T075405_ESSSS_H_0300.fits
+  - RawData/ScienceFrames/20230507T075752_ESSSS_H_0600.fits
+indexOfBestRawScienceImageForVradTemplate: 3
+
+
 

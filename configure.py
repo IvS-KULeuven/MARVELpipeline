@@ -261,19 +261,42 @@ def createThArPeakFittingOutputPath(oneDimThArOrdersPath):
 
 
 
-
-
-
-def createVradTemplateOutputPath(scienceImagesForVradTemplate):
+def createVradTemplateInputPaths(rawScienceImagesForTemplate: list):
     """
-    Create the path that contains the B-spline coefficients of the empirical template that
-    is used to compute the radial velocity against.
+    Create the paths of the 1D optimally extracted science spectra that will be used to create the template spectrum.
+
+    Input:
+        rawScienceImagesForTemplate: list of absolute paths to the 2D raw science images that will be used to
+                                     create the template.
+    
+    Output:
+        oneDimScienceOrdersPaths: list of the corresponding absolute paths to the 1D optimally extracted science spectra
+                                  that will be used to create the template
     """
 
-    root = "/ProcessedData/RadialVelocity/"
-    timestamps = [Path(path).stem[:15] for path in scienceImagesForVradTemplate]
+    biasAndDarkSubtractedSciencePaths = createBiasAndDarkSubtractedScienceOutputPath(rawScienceImagesForTemplate)
+    oneDimScienceOrdersPaths    = createScienceOptimalOrderExtractionOutputPath(biasAndDarkSubtractedSciencePaths)
+    return oneDimScienceOrdersPaths
+
+
+
+
+
+
+
+
+def createVradTemplateOutputPath(scienceImagesForVradTemplateInputPaths):
+    """
+    Create the paths that contains the B-spline coefficients and knots for each of 
+    science spectra given as input.
+    """
+
+    # A timestamp could be e.g. 20230614T194204 
+
+    timestamps = [Path(path).stem[:15] for path in scienceImagesForVradTemplateInputPaths]
     timestamps.sort()
-    outputPath = root + timestamps[0] + "_template.fits"
+    timestamp_range = timestamps[0] + "_" + timestamps[-1]
+    outputPath = "/ProcessedData/Templates/" + timestamp_range + "_template.fits" 
     return outputPath
 
 
@@ -283,8 +306,7 @@ def createVradTemplateOutputPath(scienceImagesForVradTemplate):
 
 
 
-
-def createRadialVelocitiesPath(oneDimScienceOrdersPaths):
+def createRadialVelocitiesOutputPath(oneDimScienceOrdersPaths):
     """
     Create the path of the csv file containing the radial velocities of each given spectrum
 
@@ -293,7 +315,7 @@ def createRadialVelocitiesPath(oneDimScienceOrdersPaths):
                                     the one-dimensional optimally extracted orders. 
         
     Output:
-        - path to the file containing the radial velocities of each of the input spectra
+        - path to the file containing the radial vel
     """
 
     root = "/ProcessedData/RadialVelocity/"
@@ -302,7 +324,7 @@ def createRadialVelocitiesPath(oneDimScienceOrdersPaths):
 
     timestamps = [Path(path).stem[:15] for path in oneDimScienceOrdersPaths]
     timestamps.sort()
-    outputPath = root + "vrad_" + timestamps[0] + "_" + timestamps[-1] + ".csv"
+    outputPath = root + timestamps[0] + "_" + timestamps[-1] + "_vrad.csv"
     return outputPath
 
 
@@ -333,20 +355,24 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
     masterDarkPath = createCalibrationOutputPath(yaml_input["rawDarkImages"])
     masterFlatPath = createCalibrationOutputPath(yaml_input["rawFlatImages"])
     masterThArPath = createCalibrationOutputPath(yaml_input["rawThArImages"])
-    biasAndDarkSubtractedSciencePaths = createBiasAndDarkSubtractedScienceOutputPath(yaml_input["rawScienceImages"])
-    indicesScienceImagesForVradTemplate = yaml_input["indicesOfrawScienceImagesForVradTemplate"]
 
-    smoothMasterPath            = createMaskOutputPathPrefix(masterFlatPath) + "_smoothed_master_flat.fits"
-    maskBoundariesPath          = createMaskOutputPathPrefix(masterFlatPath) + "_2d_mask_boundaries.fits"
-    maskVisualisationImagePath  = createMaskOutputPathPrefix(masterFlatPath) + "_2d_mask_image.fits"
-    oneDimScienceOrdersPaths    = createScienceOptimalOrderExtractionOutputPath(biasAndDarkSubtractedSciencePaths)
+    rawScienceImagesForTemplate = yaml_input["rawScienceImagesForVradTemplate"]
+    indexOfBestSpectrumForTemplate = yaml_input["indexOfBestRawScienceImageForVradTemplate"]
+    if indexOfBestSpectrumForTemplate >= len(rawScienceImagesForTemplate):
+        sys.exit("Error: index of best spectrum for template larger than length of raw science images for Vrad template")
+
+    biasAndDarkSubtractedSciencePaths  = createBiasAndDarkSubtractedScienceOutputPath(yaml_input["rawScienceImages"])
+    smoothMasterPath                   = createMaskOutputPathPrefix(masterFlatPath) + "_smoothed_master_flat.fits"
+    maskBoundariesPath                 = createMaskOutputPathPrefix(masterFlatPath) + "_2d_mask_boundaries.fits"
+    maskVisualisationImagePath         = createMaskOutputPathPrefix(masterFlatPath) + "_2d_mask_image.fits"
+    oneDimScienceOrdersPaths           = createScienceOptimalOrderExtractionOutputPath(biasAndDarkSubtractedSciencePaths)
     oneDimOrderExtractedMasterFlatPath = createOneDimOrderExtractedMasterFlatPath(masterFlatPath)
-    oneDimThArOrdersPath        = createThArOptimalOrderExtractionOutputPath(masterThArPath)
-    etalonPeakFitParametersPath = createEtalonPeakFittingOutputPath(oneDimScienceOrdersPaths)
-    tharPeakFitParametersPath   = createThArPeakFittingOutputPath(oneDimThArOrdersPath)
-    vradTemplateInputPaths      = [oneDimScienceOrdersPaths[n] for n in indicesScienceImagesForVradTemplate]
-    vradTemplateOutputPath      = createVradTemplateOutputPath(vradTemplateInputPaths)
-    radialVelocitiesPath        = createRadialVelocitiesPath(oneDimScienceOrdersPaths)
+    oneDimThArOrdersPath               = createThArOptimalOrderExtractionOutputPath(masterThArPath)
+    etalonPeakFitParametersPath        = createEtalonPeakFittingOutputPath(oneDimScienceOrdersPaths)
+    tharPeakFitParametersPath          = createThArPeakFittingOutputPath(oneDimThArOrdersPath)
+    templateSpectrumInputPaths         = createVradTemplateInputPaths(rawScienceImagesForTemplate)
+    templateSpectrumOutputPath         = createVradTemplateOutputPath(templateSpectrumInputPaths)
+    radialVelocitiesOutputPath         = createRadialVelocitiesOutputPath(oneDimScienceOrdersPaths)
     
 
     config_yaml = {"Configuration":
@@ -433,15 +459,16 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
 
                   "TemplateConstruction":
                   {
-                    "inputSpectraForTemplatePath": vradTemplateInputPaths, 
-                    "outputPath": vradTemplateOutputPath
+                    "inputPath": templateSpectrumInputPaths, 
+                    "indexOfBestSpectrumForTemplate": indexOfBestSpectrumForTemplate,
+                    "outputPath": templateSpectrumOutputPath
                   },
 
                   "RadialVelocityExtraction":
                   {
                     "inputPathScienceSpectra": oneDimScienceOrdersPaths,
-                    "inputPathTemplate": vradTemplateOutputPath,
-                    "outputPath": radialVelocitiesPath
+                    "inputPathTemplate": templateSpectrumOutputPath,
+                    "outputPath": radialVelocitiesOutputPath
                   }
 
                  }
