@@ -3,7 +3,7 @@ import numpy as np
 from numpy.polynomial.chebyshev import Chebyshev
 from scipy.interpolate import UnivariateSpline, BSpline
 from astropy.io import fits
-from radialVelocity import best_velocity_from_cross_correlation, estimate_doppler_velocity
+from dopplerVelocityEstimation import best_velocity_from_cross_correlation, estimate_doppler_velocity
 
 lightspeed = 299792458.0
 
@@ -127,13 +127,64 @@ class TemplateSpectrum:
             if ispectrum == index_reference_spectrum:
                 continue
 
+            # Open the FITS file
+
             hdu_list = fits.open(inputpath)
+
+            # Loop over all HDUs covering all orders and fibers to compute an initial estimate of the vrad using cross-correlation,
+            # averaging over all orders and fibers. The first HDU [0] is the empty primary HDU, so skip.
+
+            initial_guess_vrad = []
+
+            for ihdu in range(1, len(hdu_list)):
+
+                # Get the fiber ID of the HDU to ensure we're dealing with a science fiber
+
+                table_name = hdu_list[ihdu].header['EXTNAME']                          # E.g. "order: 55, fiber: 3"
+                match = re.match(r'order: (\d+), fiber: (\d+)', table_name)
+                if match is None:
+                    continue
+                else:
+                    order = int(match.group(1))
+                    fiber = int(match.group(2))
+
+                # Skip this HDU if it concerns a calibration fiber (fiber==1)
+
+                if fiber == 1:
+                    continue
+
+                # Extract the spectrum order and remove the NaN values
+                # TODO removing NAN values should be done in the 1D optimally extracted spectrum module
+
+                wavelengths = np.array(hdu_list[ihdu].data['wavelength'], dtype=float)
+                spectrum = np.array(hdu_list[ihdu].data['spectrum'], dtype=float)
+
+                good = ~np.isnan(spectrum)
+                wavelengths = wavelengths[good]
+                spectrum = spectrum[good]
+
+                # Initialize the B-spline of the corresponding order/fiber of the reference spectrum 
+
+                knots        = reference_spectrum[order][fiber]['knots']
+                coefficients = reference_spectrum[order][fiber]['coefficients']
+                bspline = BSpline(knots, coefficients, spline_degree)
+
+                # Compute a first rough estimate of the Doppler shift between the reference spectrum and this one,
+                # using cross-correlation.
+
+                template = bspline(wavelengths)
+                initial_guess_vrad.append(best_velocity_from_cross_correlation(wavelengths, spectrum, template))
+
+
+            initial_guess_vrad = np.median(initial_guess_vrad)
+
+
+            # Loop again over all HDUs covering all orders and fibers to compute the vrad, but now with a more accurate least-squares 
+            # method that takes the cross-correlation value as initial guess.
+            # The first HDU [0] is the empty primary HDU, so skip.
 
             numerator = 0.0               # To construct global_vrad
             denominator = 0.0             # To construct global_vrad
-
-            # Loop over all HDUs covering all orders and fibers to compute the vrad with the corresponding order/fiber 
-            # of the reference spectrum. The first HDU [0] is the empty primary HDU, so skip.
 
             for ihdu in range(1, len(hdu_list)):
 
@@ -161,17 +212,11 @@ class TemplateSpectrum:
                 wavelengths = wavelengths[good]
                 spectrum = spectrum[good]
 
-                # Initialize the B-spline of the corresponding order/fiber of the reference spectrum 
+                # Initialize the B-spline of the reference spectrum for this particular order/fiber
 
                 knots        = reference_spectrum[order][fiber]['knots']
                 coefficients = reference_spectrum[order][fiber]['coefficients']
                 bspline = BSpline(knots, coefficients, spline_degree)
-
-                # Compute a first rough estimate of the Doppler shift between the reference spectrum and this one,
-                # using cross-correlation.
-
-                template = bspline(wavelengths)
-                initial_guess_vrad = best_velocity_from_cross_correlation(wavelengths, spectrum, template)
 
                 # Zoom in a range around this intial guess to find a better estimate
 
@@ -286,8 +331,11 @@ class TemplateSpectrum:
         """ 
 
         INPUT:
-            - bspline_knots_and_coefficients
-
+            - spectrum_paths: list of absolute paths of the FITS files that were used to generate the b-splines for the template
+            - bspline_knots_and_coefficients: list of dictionaries with the b-spline knots and coefficients:
+                                                  bspline_knots_and_coefficients[ispectrum][order][fiber]['knots']
+                                                  bspline_knots_and_coefficients[ispectrum][order][fiber]['coefficients']
+                                              where the ispectrum index is the same as the one that runs over spectrum_paths 
         OUTPUT:
         """
 
