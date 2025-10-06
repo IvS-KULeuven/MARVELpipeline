@@ -174,6 +174,17 @@ fn main() {
                         / (&flat_cross_order_slice * &flat_cross_order_slice * &weights).sum() );
                     xpixel.push(irow as u32);
 
+                    // FIXME: the following was meant to replace the above to remove NaN values, 
+                    //       but it seems to lead to a bug because the ThAr line fitting fails.
+
+                    // let value: f64 = (&science_cross_order_slice * &flat_cross_order_slice * &weights).sum()
+                    //                / (&flat_cross_order_slice * &flat_cross_order_slice * &weights).sum();
+                    //
+                    // if !f64::is_nan(value) {
+                    //     spectrum.push(value);
+                    //     xpixel.push(irow as u32);
+                    // }
+
                 }
             }
                 
