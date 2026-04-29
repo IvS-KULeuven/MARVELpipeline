@@ -9,6 +9,8 @@ Docs/*/*.toc
 Docs/*/*.aux
 Docs/*/*.log
 *~
+*-checkpoint.ipynb
+.vscode/
 __pycache__/
 
 .DS_Store
