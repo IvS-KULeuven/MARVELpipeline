@@ -40,6 +40,7 @@ class AcrossOrderSummator:
         ridges = mask_fits_file[0].data                  # Column values of the ridge of a particular order
         lower_edges = mask_fits_file[1].data             # Lower column values of the edge of each order
         upper_edges = mask_fits_file[2].data             # Upper column vlaues of the edge of each order
+        has_trace = self.rows_with_trace(mask_fits_file) # True in the rows where an order/fiber is present
 
         # Loop over all masks (one per order / fiber) and save the 1D flatfield profiles in a FITS file
 
@@ -57,7 +58,7 @@ class AcrossOrderSummator:
             max_values = []                                # Max value of the order cross section at each row (the order ridge)
             sum_values = []                                # Mean value of the order cross section at each row 
             for irow in range(len(current_ridge)):
-                if current_ridge[irow] != 0:
+                if has_trace[imask, irow]:
                     xpixel.append(irow)
                     max_values.append(image[irow, current_ridge[irow]])
                     sum = image[irow, current_lower_edge[irow]:(current_upper_edge[irow]+1)].sum()
@@ -80,7 +81,31 @@ class AcrossOrderSummator:
 
         # That's it!
 
-        return 
+        return
+
+
+
+    @staticmethod
+    def rows_with_trace(mask_fits_file):
+        """
+        Determine in which CCD rows each order/fiber is present.
+
+        A ridge column of 0 cannot be used to mark rows without trace, because some orders run off the left edge
+        of the CCD, where 0 is a valid column. Instead, the fitted trace centre (HDU 'TRACE_CENTRE', NaN in rows
+        without trace) is used. Masks made before that HDU existed fall back to the order boundaries, which are
+        both 0 in rows without trace, just as in the optimal extraction.
+
+        Input:
+            mask_fits_file: opened FITS file with the 2D order mask (see orderMaskDetermination.py)
+
+        Output:
+            has_trace:      boolean array (number of orders/fibers, number of rows), True where the order/fiber is present
+        """
+
+        if "TRACE_CENTRE" in mask_fits_file:
+            return np.isfinite(mask_fits_file["TRACE_CENTRE"].data)
+        else:
+            return (mask_fits_file[1].data != 0) | (mask_fits_file[2].data != 0)
 
 
 
