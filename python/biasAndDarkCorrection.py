@@ -5,14 +5,13 @@ import time
 from pathlib import Path
 import numpy as np
 from astropy.io import fits
-from pipeline import PipelineComponent
 
 
 
 
 
 
-class BiasAndDarkCorrectedScienceFrames(PipelineComponent):
+class BiasAndDarkCorrectedScienceFrames:
     """
     Class that subtracts the electronic offset (bias) and the dark current from the science image.
     """
