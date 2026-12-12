@@ -1,7 +1,6 @@
 
 params.yaml
 pipelineDatabase.txt
-pipeline/target/
 tags
 Data/
 Bazaar/

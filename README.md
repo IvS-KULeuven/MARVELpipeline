@@ -11,43 +11,24 @@ The pipeline is made out of different components that can run one after the othe
 
 ## Dependencies
 
-### Python and Rust 
-
-The pipeline components are written in [Python](https://www.python.org/) or [rust](https://foundation.rust-lang.org/). 
-In the following section, we explain how to install the Python packages using poetry. 
-To [install rust](https://www.rust-lang.org/tools/install) we recommend 
-following the official installation guide given on its website. 
+The pipeline is written entirely in [Python](https://www.python.org/).
 
 ### Python dependencies
 
-Before starting to install the packages, we recommend using a software tool to manage different environments like [conda](https://docs.conda.io/projects/conda/en/stable/commands/create.html) to create an environment for marvel. Using conda, use the command:
+To manage the Python environment and its packages we use [uv](https://docs.astral.sh/uv/). Install it following
+[the official installation guide](https://docs.astral.sh/uv/getting-started/installation/). uv takes care of
+everything: it fetches a suitable Python version (>= 3.11) if needed, creates a virtual environment (`.venv`)
+in the repository folder, and installs all dependencies in a reproducible way. From the home folder of the
+repository, run:
 
 ```
-conda create -n marvelpipeline [python=<python version>]
+uv sync
 ```
 
-where the `<python-version>` should be >= 3.11. We can then activate the environment with
-
-```
-conda activate marvelpipeline
-```
-
-To install the needed Python packages we recommend installing the package dependency manager [poetry](https://python-poetry.org/) using [the official installation](https://python-poetry.org/docs/). This tool allows us to install all the packages with one command in a reproducible way. We can install the dependencies with the command:
-
-```
-poetry install
-```
-
-This command will look for the `pyproject.toml` file in the directory, and install all the dependencies that are specified in that file.
-
-
-## Compiling the pipeline
-
-As the computationally heavy parts of the pipeline are written in Rust, you need to build the rust code before it can be run. This process a made easy by simply running the following bash shell script (to be executed in the home folder of the Marvel pipeline repository):
-
-```
-./compile
-```
+This command reads the `pyproject.toml` and `uv.lock` files and installs exactly the package versions recorded
+in the lock file. There is no need to activate the environment: prefix commands with `uv run` to execute them
+inside it, e.g. `uv run python marvelpipe.py -h`. Alternatively, you can activate the environment with
+`source .venv/bin/activate` and use `python` directly.
 
 
 ## Configuration files
@@ -64,12 +45,12 @@ well as the paths to the ouput file names. `config.yaml` can be auto-generated f
 `configure.py` script:
 
 ```
-python configure.py inputfile.yaml config.yaml <root folder to raw data> <root folder to processed data>
+uv run python configure.py inputfile.yaml config.yaml <root folder to raw data> <root folder to processed data>
 ```
 
 For example:
 ```
-python configure.py inputfile.yaml config.yaml /home/marvel/rawdata/  /home/marvel/processeddata/
+uv run python configure.py inputfile.yaml config.yaml /home/marvel/rawdata/  /home/marvel/processeddata/
 
 ```
 
@@ -84,7 +65,7 @@ processed data.
 The pipeline can be run on the command line using `marvelpipe.py`. It has a convenient help function:
 
 ```
-python marvelpipe.py -h
+uv run python marvelpipe.py -h
 ```
 
 listing the different pipeline steps and the options:
@@ -120,18 +101,18 @@ Examples:
 If you want to run the entire pipeline, simply run:
 
 ```
-python marvelpipe.py config.yaml
+uv run python marvelpipe.py config.yaml
 ```
 
 If some of the pipeline steps were computed before, and you don't want to recompute them, you can specify
 the first and/or the last pipeline step you want to execute. For example:
 
 ```
-python marvelpipe.py -f 3 config.yaml
+uv run python marvelpipe.py -f 3 config.yaml
 ```
 skips the first two steps and starts with the 3rd step, while:
 ```
-python marvelpipe.py -f 3 -l 6 config.yaml
+uv run python marvelpipe.py -f 3 -l 6 config.yaml
 
 ```
 only executes steps 3, 4, 5, and 6.

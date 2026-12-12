@@ -6,14 +6,16 @@ from datetime import datetime
 import yaml
 import argparse as ap
 import textwrap
-import subprocess
 from masterBias import MasterBias 
 from masterDark import MasterDark
 from masterFlat import MasterFlat
 from masterThAr import MasterThAr
 from biasAndDarkCorrection import BiasAndDarkCorrectedScienceFrames
 from mask_fits_image import MaskImageCreator
+from orderMaskDetermination import OrderMaskDetermination
 from acrossOrderSummator import AcrossOrderSummator
+from optimalOrderExtraction import FlatRelativeOptimalExtraction
+from etalonPeakFitting import EtalonPeakFitting
 from thArPeakFitting import ThArPeakFitting
 from wavelengthCalibration import WavelengthCalibration
 from templateConstruction import TemplateSpectrum 
@@ -58,7 +60,7 @@ def timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths)
 
     for executable in executables:
         if isinstance(executable, str):
-            # We're dealing with a path to an executable (e.g. compiled from Rust). Check its modification date.
+            # We're dealing with a path to an executable file. Check its modification date.
             lastModificationTimeExecutable = os.path.getmtime(executable)
         else:
             # We're dealing with Python executables or classes. Find out in which Python file 
@@ -211,13 +213,15 @@ def biasAndDarkCorrection(config, enforceRecomputation=False):
 
 
 def maskDetermination(config, enforceRecomputation=False):
-    executablePath = "./pipeline/target/release/2dmaskdetermination" 
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
     master_flat_path = rootFolderProcessedData + config['TwoDimensionalOrderMaskTracing']['inputPath']
     mask_path = rootFolderProcessedData + config['TwoDimensionalOrderMaskTracing']['outputPath']
+    smoothed_master_flat_path = rootFolderProcessedData + config['TwoDimensionalOrderMaskTracing']['outputPathSmoothedMasterFlat']
 
-    if not timestampsImplyNoNeedToRecomputeOutput([executablePath], [master_flat_path], [mask_path]):
-        subprocess.run([executablePath, "--configpath", config['origin']])
+    executables = [OrderMaskDetermination]
+    if enforceRecomputation or not timestampsImplyNoNeedToRecomputeOutput(executables, [master_flat_path], [mask_path, smoothed_master_flat_path]):
+        orderMaskDetermination = OrderMaskDetermination()
+        orderMaskDetermination.run(master_flat_path, mask_path, smoothed_master_flat_path)
 
     # The following serves to past the masks into a fits image that can be visualized for quality control
 
@@ -267,19 +271,15 @@ def oneDimOrderExtraction(config, enforceRecomputation=False):
     bias_subtracted_science_paths = [rootFolderProcessedData + path for path in config["OptimalOrderExtraction"]["inputPath"]]
     onedim_order_extracted_outputpaths = [rootFolderProcessedData + path for path in config["OptimalOrderExtraction"]["outputPath"]]
 
-    executablePath = "./pipeline/target/release/1dflatrelativeorderextraction"
-    executables = [executablePath]
+    executables = [FlatRelativeOptimalExtraction]
     inputPaths = [master_dark_path, master_flat_path, twodim_mask_path] + bias_subtracted_science_paths
     outputPaths = onedim_order_extracted_outputpaths
 
     if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
         return
     else:
-        capture = subprocess.run([executablePath, "--configpath", config['origin']], capture_output=True, text=True)
-        if capture.stdout != "":
-            print(capture.stdout)
-        if capture.stderr != "":
-            print(capture.stderr)
+        extractor = FlatRelativeOptimalExtraction()
+        extractor.run(master_dark_path, master_flat_path, twodim_mask_path, bias_subtracted_science_paths, onedim_order_extracted_outputpaths)
 
 
 
@@ -290,19 +290,15 @@ def etalonPeakFitting(config, enforceRecomputation=False):
 
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
 
-    executablePath = "./pipeline/target/release/fitetalonpeaks"
-    executables = [executablePath]
+    executables = [EtalonPeakFitting]
     inputPaths = [rootFolderProcessedData + path for path in config["EtalonPeakFitting"]["inputPath"]]
     outputPaths = [rootFolderProcessedData + path for path in config["EtalonPeakFitting"]["outputPath"]]
 
     if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
         return
     else:
-        capture = subprocess.run([executablePath, "--configpath", config['origin']], capture_output=True, text=True)
-        if capture.stdout != "":
-            print(capture.stdout)
-        if capture.stderr != "":
-            print(capture.stderr)
+        etalonPeakFitting = EtalonPeakFitting()
+        etalonPeakFitting.run(inputPaths, outputPaths)
 
 
 
