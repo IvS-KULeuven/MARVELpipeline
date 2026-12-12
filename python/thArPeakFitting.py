@@ -8,7 +8,7 @@ import lmfit
 
 
 def gaussianConvolvedWithTopHat(x, c, center, sigma, amplitude, width):
-    """
+    r"""
     Evaluate the function that is obtained by a constant + the convolution a gaussian 
 
         g(x-mu, sigma) = A exp(-(x-mu)^2/(2*sigma^2))
@@ -49,16 +49,25 @@ class ThArPeakFitting:
           - CTI may skew the ThAr line profile. Mitigate.
     """
 
-    def __init__(self):
-        pass
+    def __init__(self, calibration_fiber=1):
+        """
+        Input:
+            calibration_fiber: number of the fiber in which the ThAr lines are fitted. The pixel positions in the vetted
+                               line list refer to this fiber. The other fibers are shifted along the order by up to
+                               ~2 pixels, so their lines must not be mixed with those of the calibration fiber.
+        """
+
+        self.calibration_fiber = calibration_fiber
 
 
 
     def run(self, master_thar_1dorders_path, thar_peak_fitting_outputpath, thar_vetted_line_list_path, model="gaussian"):
         """
         Input:
-            master_thar_1dorders_path:
-            thar_peak_fitting_outputpath:
+            master_thar_1dorders_path:    path to the FITS file with the 1D extracted master ThAr spectrum
+                                          of each order and fiber
+            thar_peak_fitting_outputpath: path of the output FITS file with the fitted line parameters. The last HDU,
+                                          named "ThAr lines fitting results", contains a table with one row per line.
             thar_vetted_line_list_path: absolute path to the csv file containing the ThAr vetted line list
                                         Col 1: 'order'
                                         Col 2: 'xpixel' coordinate of expected center of the line
@@ -83,6 +92,7 @@ class ThArPeakFitting:
 
         line_id = []                            # Sequential number to identify the line. Not fixed in time!
         orders = []                             # The order in which the line appears. Same line may occur in 2 orders.
+        fibers = []                             # The fiber in which the line was fitted (the calibration fiber)
         center = []                             # The mean of the fitted gaussian profile             [pix]
         err_center = []                         # Uncertainty on center                               [pix]
         sigma = []                              # The stdev of the fitted gaussian profile            [pix]
@@ -110,14 +120,18 @@ class ThArPeakFitting:
             spectrum   = input_hdu.data["spectrum"]
             table_name = input_hdu.header['EXTNAME']
 
-            # Find out the order of the spectrum from the table name
+            # Find out the order and fiber of the spectrum from the table name. Only fit the calibration fiber.
 
-            match = re.match(r'order: (\d+), fiber: \d+', table_name)
-            
+            match = re.match(r'order: (\d+), fiber: (\d+)', table_name)
+
             if match is None:
                 continue
             else:
                 order = int(match.group(1))
+                fiber = int(match.group(2))
+
+            if fiber != self.calibration_fiber:
+                continue
 
             # Get the vetted ThAr lines for this particular order
 
@@ -162,6 +176,7 @@ class ThArPeakFitting:
 
                     line_id.append(thar_line_seq_nr)
                     orders.append(order)
+                    fibers.append(fiber)
                     initial_center.append(initial_guess_center)
                     literature_lambda.append(true_lambda)
                     chisquare.append(myFit.chisqr)
@@ -197,6 +212,7 @@ class ThArPeakFitting:
 
         coldefs = fits.ColDefs([fits.Column(name='line_id',           format ='I', array=np.array(line_id, dtype=int)),   \
                                 fits.Column(name='order',             format ='I', array=np.array(orders, dtype=int)),    \
+                                fits.Column(name='fiber',             format ='I', array=np.array(fibers, dtype=int)),    \
                                 fits.Column(name='center',            format ='D', array=np.array(center)),               \
                                 fits.Column(name='err_center',        format ='D', array=np.array(err_center)),           \
                                 fits.Column(name='sigma',             format ='D', array=np.array(sigma)),                \
