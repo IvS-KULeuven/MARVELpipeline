@@ -60,6 +60,15 @@ processed data.
 
 
 
+#### The `instrument.yaml` file
+
+`instrument.yaml` contains the properties of the instrument itself, independent of the data set being processed. For now these are
+the CCD gain (`gain`, in e-/ADU) and readout noise (`readoutNoise`, in e-), used by the optimal extraction. Each is either a single
+number for the whole CCD, or the path of a FITS file with an image of the same size as the CCD images, giving one value per pixel.
+A relative path is relative to the folder of `instrument.yaml`. `marvelpipe.py` uses the `instrument.yaml` in the root folder
+of this repository, unless another file is given with the `-i` option.
+
+
 ## Running the pipeline
 
 The pipeline can be run on the command line using `marvelpipe.py`. It has a convenient help function:
@@ -71,7 +80,7 @@ uv run python marvelpipe.py -h
 listing the different pipeline steps and the options:
 
 ```
-usage: marvelpipe.py [-h] [-f FIRST] [-l LAST] configfile
+usage: marvelpipe.py [-h] [-i INSTRUMENT] [-f FIRST] [-l LAST] [-r] configfile
 
 MARVEL Data Reduction Pipeline Steps:
 
@@ -88,6 +97,8 @@ positional arguments:
 
 options:
   -h, --help                Show this help message and exit
+  -i INSTRUMENT, --instrument INSTRUMENT
+                            YAML instrument configuration file (default: instrument.yaml in the repository root)
   -f FIRST, --first FIRST   First pipeline step to execute (default: 1)
   -l LAST, --last LAST      Last pipeline step to execute (default: 7)
 

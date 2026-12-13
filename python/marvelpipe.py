@@ -1,5 +1,6 @@
 
 import os
+import sys
 import inspect
 import time
 from datetime import datetime
@@ -271,14 +272,21 @@ def oneDimOrderExtraction(config, enforceRecomputation=False):
     bias_subtracted_science_paths = [rootFolderProcessedData + path for path in config["OptimalOrderExtraction"]["inputPath"]]
     onedim_order_extracted_outputpaths = [rootFolderProcessedData + path for path in config["OptimalOrderExtraction"]["outputPath"]]
 
+    # Gain [e-/ADU] and readout noise [e-] from the instrument configuration: either a number, or the absolute path
+    # of a FITS file with a map (see loadInstrumentConfiguration()). A map counts as an input file of this step.
+
+    detector_values = {key: config["Instrument"]["CCD"][key] for key in ("gain", "readoutNoise")}
+    detector_maps = [value for value in detector_values.values() if isinstance(value, str)]
+
     executables = [FlatRelativeOptimalExtraction]
-    inputPaths = [master_dark_path, master_flat_path, twodim_mask_path] + bias_subtracted_science_paths
+    inputPaths = [master_dark_path, master_flat_path, twodim_mask_path] + bias_subtracted_science_paths + detector_maps
     outputPaths = onedim_order_extracted_outputpaths
 
     if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
         return
     else:
-        extractor = FlatRelativeOptimalExtraction()
+        extractor = FlatRelativeOptimalExtraction(readout_noise=detector_values["readoutNoise"],
+                                                  gain=detector_values["gain"])
         extractor.run(master_dark_path, master_flat_path, twodim_mask_path, bias_subtracted_science_paths, onedim_order_extracted_outputpaths)
 
 
@@ -386,6 +394,38 @@ def templateSpectrumConstruction(config, enforceRecomputation=False):
 # To get help, run with:
 #    $ python marvelpipe -h
 
+def loadInstrumentConfiguration(instrument_path):
+    """
+    Read the instrument configuration file (instrument.yaml).
+
+    Relative paths of detector maps are converted to absolute paths, relative to the folder of the instrument file.
+
+    INPUT:
+        instrument_path: path of the instrument YAML file
+
+    OUTPUT:
+        dictionary with the instrument configuration
+    """
+
+    with open(instrument_path) as stream:
+        instrument = yaml.safe_load(stream)
+
+    instrument_folder = os.path.dirname(os.path.abspath(instrument_path))
+    for key in ("gain", "readoutNoise"):
+        value = instrument["CCD"][key]
+        if isinstance(value, str):
+            instrument["CCD"][key] = os.path.join(instrument_folder, os.path.expanduser(value))
+        elif not isinstance(value, (int, float)):
+            sys.exit(f"Error: CCD {key} in {instrument_path} must be a number or the path of a FITS file")
+
+    instrument["origin"] = instrument_path
+    return instrument
+
+
+
+
+
+
 if __name__ == "__main__":
 
     # These are the different steps of the MARVEL data reduction pipeline 
@@ -428,6 +468,8 @@ if __name__ == "__main__":
 
     parser = ap.ArgumentParser(prog='marvelpipe.py', formatter_class=CustomFormatter, description=description, epilog=epilog)
     parser.add_argument('configfile', help='YAML configuration file')  
+    parser.add_argument('-i', '--instrument', required=False, help='YAML instrument configuration file',
+                        default=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'instrument.yaml')))
     parser.add_argument('-f', '--first', default=1, type=int, required=False, help='First pipeline step to execute')
     parser.add_argument('-l', '--last', default=len(pipeline_steps), type=int, required=False, help='Last pipeline step to execute')
     parser.add_argument('-r', '--recompute', action='store_true', help="Enforce recomputation of all pipeline output")
@@ -447,6 +489,10 @@ if __name__ == "__main__":
 
     config = yaml.safe_load(open(args.configfile))
     config['origin'] = args.configfile
+
+    # Load the instrument properties (independent of the data set) and keep them with the configuration
+
+    config['Instrument'] = loadInstrumentConfiguration(args.instrument)
 
 
     # Report the number of raw files found

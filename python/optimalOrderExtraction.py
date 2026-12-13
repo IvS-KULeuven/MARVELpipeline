@@ -4,10 +4,18 @@ Flat-relative optimal extraction of the 1D spectra
 Flat-relative optimal extraction (Zechmeister et al. 2014) of all orders/fibers of a set of 2D science images.
 For each order/fiber and each CCD row:
 
-    spectrum = sum(S * F * w) / sum(F * F * w)     with weights w = 1 / (readout_noise^2 + S)
+    spectrum = sum(S * F * w) / sum(F * F * w)     with weights w = 1 / variance(S)
 
 where S is the science image and F the master flat, summed over the cross-order pixels given by the 2D order mask.
 For the science fibers (2-5) pixels with S <= std(dark) get weight 0. Fiber 1 (calibration) is not thresholded.
+
+The images are in ADU. The variance of a pixel, in ADU^2, is the readout noise plus the photon noise:
+
+    variance(S) = (readout_noise / gain)^2 + max(S, 0) / gain
+
+with the readout noise in electrons and the gain in e-/ADU. Both can be a single number for the whole CCD, or a map
+(a FITS image of the same size as the CCD images), e.g. when the CCD is read out through several amplifiers with
+different properties.
 
 The order mask is the same for all science images, so the pixels to be summed are determined once. For each image
 the computation is then a single gather of those pixels followed by segmented sums.
@@ -22,8 +30,49 @@ from astropy.io import fits
 
 class FlatRelativeOptimalExtraction:
 
-    def __init__(self, readout_noise=5.0, gain=3.0):
-        self.readout_noise = readout_noise / gain                    # [ADU/pix]
+    def __init__(self, readout_noise=5.0, gain=0.58):
+        """
+        Input:
+            readout_noise: readout noise [e-]. Either a number, valid for every pixel, or a map: a 2D array or the
+                           path of a FITS file whose primary HDU is an image of the same size as the CCD images.
+            gain:          gain [e-/ADU]. A number or a map, as for readout_noise.
+        """
+
+        self.readout_noise = readout_noise
+        self.gain = gain
+
+
+
+    @staticmethod
+    def detector_values_at_pixels(value, name, image_shape, pixel_index):
+        """
+        Values of a detector property (gain or readout noise) at the pixels that are extracted.
+
+        Input:
+            value:          a number, a 2D array, or the path of a FITS file with a 2D image
+            name:           name of the property, used in error messages
+            image_shape:    shape of the CCD images
+            pixel_index:    flat indices of the extracted pixels
+
+        Output:
+            a float if value is a number, otherwise a float32 array with the value at each extracted pixel
+        """
+
+        if isinstance(value, (str, os.PathLike)):
+            value = fits.getdata(value)
+        value = np.asarray(value, dtype=np.float64)
+
+        if value.ndim == 0:
+            values = float(value)
+        elif value.shape != image_shape:
+            raise ValueError(f"The {name} map has shape {value.shape}, but the CCD images have shape {image_shape}.")
+        else:
+            values = value.ravel()[pixel_index].astype(np.float32)   # float32: these arrays are as large as the
+                                                                       # number of extracted pixels
+        # Both must be positive: a zero readout noise would give an infinite weight to pixels with zero flux
+        if not np.all(np.isfinite(values) & (values > 0.0)):
+            raise ValueError(f"The {name} must be finite and positive at all extracted pixels.")
+        return values
 
 
 
@@ -45,7 +94,8 @@ class FlatRelativeOptimalExtraction:
         num_spectra, num_rows = lower.shape
 
         flat = fits.getdata(master_flat_path).astype(np.float64)
-        num_cols = flat.shape[1]
+        image_shape = flat.shape
+        num_cols = image_shape[1]
 
         # Rows where an order/fiber is present. A row is skipped only if both boundaries are 0.
 
@@ -72,7 +122,11 @@ class FlatRelativeOptimalExtraction:
         spectrum_bounds = np.searchsorted(ispectrum, np.arange(num_spectra + 1))
         xpixel = irow.astype(np.int32)
 
-        rn2 = self.readout_noise * self.readout_noise
+        # Gain and squared readout noise in ADU, either one number or one value per extracted pixel
+
+        gain = self.detector_values_at_pixels(self.gain, "gain", image_shape, pixel_index)
+        readout_noise = self.detector_values_at_pixels(self.readout_noise, "readout noise", image_shape, pixel_index)
+        rn2 = (readout_noise / gain)**2                                  # [ADU^2]
 
         # Read the images in a background thread, so that reading the next image overlaps with processing
         # the current one. Reading the whole image at once (no memmap) is much faster than gathering from a memmap.
@@ -85,20 +139,24 @@ class FlatRelativeOptimalExtraction:
                 if i + 1 < len(science_paths):
                     next_image = reader.submit(fits.getdata, science_paths[i + 1], memmap=False)
                 self._extract_one_image(science, output_path, pixel_index, seg_start, is_calibration_pixel,
-                                        flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark, rn2, num_spectra)
+                                        flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark, rn2, gain,
+                                        num_spectra)
 
 
 
     @staticmethod
     def _extract_one_image(science, output_path, pixel_index, seg_start, is_calibration_pixel,
-                           flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark, rn2, num_spectra):
+                           flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark, rn2, gain, num_spectra):
 
         science_pixels = science.ravel()[pixel_index].astype(np.float64)
         if science.dtype.kind == "f":
             science_pixels = np.trunc(science_pixels)                # Images are processed as integer counts
         del science
 
-        weights = 1.0 / (rn2 + science_pixels)
+        # Inverse variance of each pixel [1/ADU^2]: readout noise plus photon noise. Negative values (noise around
+        # zero flux) have no photon noise; without the max() they could even give negative weights.
+
+        weights = 1.0 / (rn2 + np.maximum(science_pixels, 0.0) / gain)
         weights[~is_calibration_pixel & (science_pixels <= stdev_dark)] = 0.0
 
         numerator = np.add.reduceat(science_pixels * flat_pixels * weights, seg_start)

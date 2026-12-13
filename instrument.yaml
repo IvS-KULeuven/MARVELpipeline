@@ -1,0 +1,15 @@
+# MARVEL instrument configuration
+#
+# Properties of the instrument itself, independent of the data set that is processed (the data set is described
+# in the config file made by configure.py). marvelpipe.py reads this file; another one can be given with -i.
+
+CCD:
+  # Used to compute the noise of each pixel in the optimal extraction. Each is either a number, valid for the whole
+  # CCD, or the path of a FITS file whose primary HDU is an image of the same size as the CCD images, giving one value
+  # per pixel (e.g. different values for the different readout amplifiers). A relative path is relative to the folder
+  # of this file.
+  # Measured from pairs of raw bias and flat frames (photon transfer), whole CCD: gain 0.55-0.63 e-/ADU below
+  # ~6000 ADU, dropping to ~0.47 e-/ADU at 25000 ADU; readout noise 8.4 ADU = 4.9 e-. With these values the extracted
+  # spectrum errors match the scatter between two consecutive science exposures to within ~2%.
+  gain: 0.58                 # [e-/ADU]
+  readoutNoise: 5.0          # [e-]
