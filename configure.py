@@ -259,13 +259,35 @@ def createThArPeakFittingOutputPath(oneDimThArOrdersPath):
 
 
 
-def createVradTemplateInputPaths(rawScienceImagesForTemplate: list):
+def createWavelengthsPaths(oneDimScienceOrdersPaths: [str]):
+    """
+    Create the path of the FITS files containing the wavelengths for each order & fiber, 
+    corresponding to a 1D-optimally extracted science spectrum.
+
+    Input:
+        oneDimScienceOrdersPaths: list of paths the FITS files of the 1D optimally extracted science spectra 
+
+    Output:
+        list of relative paths to the FITS files of the corresponding wavelengths 
+    """
+
+    root = "/ProcessedData/WaveCalibration/"
+    output_paths = [root + Path(path).stem.replace("_1d_orders", "_wavelengths") + ".fits" for path in oneDimScienceOrdersPaths]
+    return output_paths
+
+
+
+
+
+
+
+
+def createTemplateInputPaths(rawScienceImagesForTemplate: [str]):
     """
     Create the paths of the 1D optimally extracted science spectra that will be used to create the template spectrum.
 
     Input:
-        rawScienceImagesForTemplate: list of absolute paths to the 2D raw science images that will be used to
-                                     create the template.
+        rawScienceImagesForTemplate: list of file names to the 2D raw science images that will be used to create the template.
     
     Output:
         oneDimScienceOrdersPaths: list of the corresponding absolute paths to the 1D optimally extracted science spectra
@@ -273,7 +295,7 @@ def createVradTemplateInputPaths(rawScienceImagesForTemplate: list):
     """
 
     biasAndDarkSubtractedSciencePaths = createBiasAndDarkSubtractedScienceOutputPath(rawScienceImagesForTemplate)
-    oneDimScienceOrdersPaths    = createScienceOptimalOrderExtractionOutputPath(biasAndDarkSubtractedSciencePaths)
+    oneDimScienceOrdersPaths          = createScienceOptimalOrderExtractionOutputPath(biasAndDarkSubtractedSciencePaths)
     return oneDimScienceOrdersPaths
 
 
@@ -283,15 +305,21 @@ def createVradTemplateInputPaths(rawScienceImagesForTemplate: list):
 
 
 
-def createVradTemplateOutputPath(scienceImagesForVradTemplateInputPaths):
+def createTemplateOutputPath(scienceSpectraForTemplateInputPaths):
     """
-    Create the paths that contains the B-spline coefficients and knots for each of 
-    science spectra given as input.
+    Create the paths that contains the B-spline coefficients and knots for each input science spectrum.
+
+    Input:
+        scienceSpectraForTemplateInputPaths: list of relative paths to the FITS files of the 1D optimally extracted science spectra that
+                                            will be used to create the template.
+
+    Output: 
+        absolute path of the FITS file that will contain the template information
     """
 
     # A timestamp could be e.g. 20230614T194204 
 
-    timestamps = [Path(path).stem[:15] for path in scienceImagesForVradTemplateInputPaths]
+    timestamps = [Path(path).stem[:15] for path in scienceSpectraForTemplateInputPaths]
     timestamps.sort()
     timestamp_range = timestamps[0] + "_" + timestamps[-1]
     outputPath = "/ProcessedData/Templates/" + timestamp_range + "_template.fits" 
@@ -368,8 +396,10 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
     oneDimThArOrdersPath               = createThArOptimalOrderExtractionOutputPath(masterThArPath)
     etalonPeakFitParametersPath        = createEtalonPeakFittingOutputPath(oneDimScienceOrdersPaths)
     tharPeakFitParametersPath          = createThArPeakFittingOutputPath(oneDimThArOrdersPath)
-    templateSpectrumInputPaths         = createVradTemplateInputPaths(rawScienceImagesForTemplate)
-    templateSpectrumOutputPath         = createVradTemplateOutputPath(templateSpectrumInputPaths)
+    wavelengthsPaths                   = createWavelengthsPaths(oneDimScienceOrdersPaths)
+    templateSpectrumInputPaths         = createTemplateInputPaths(rawScienceImagesForTemplate)
+    templateWavelengthsInputPaths      = createWavelengthsPaths(templateSpectrumInputPaths)
+    templateSpectrumOutputPath         = createTemplateOutputPath(templateSpectrumInputPaths)
     radialVelocitiesOutputPath         = createRadialVelocitiesOutputPath(oneDimScienceOrdersPaths)
     
 
@@ -450,14 +480,16 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
 
                   "WavelengthCalibration":
                   {
+                    "inputPathScienceSpectra": oneDimScienceOrdersPaths,
                     "inputPathEtalonPeakParameters": etalonPeakFitParametersPath,
                     "inputPathThArPeakParameters": tharPeakFitParametersPath,
-                    "outputPath": oneDimScienceOrdersPaths
+                    "outputPath": wavelengthsPaths
                   },
 
                   "TemplateConstruction":
                   {
-                    "inputPath": templateSpectrumInputPaths, 
+                    "inputPathScienceSpectra": templateSpectrumInputPaths, 
+                    "inputPathWavelengths": templateWavelengthsInputPaths,
                     "indexOfBestSpectrumForTemplate": indexOfBestSpectrumForTemplate,
                     "outputPath": templateSpectrumOutputPath
                   },

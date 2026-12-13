@@ -20,7 +20,12 @@ from etalonPeakFitting import EtalonPeakFitting
 from thArPeakFitting import ThArPeakFitting
 from wavelengthCalibration import WavelengthCalibration
 from templateConstruction import TemplateSpectrum 
-    
+from dopplerVelocityEstimation import doppler_velocity_from_lstsq_for_one_trace,      \
+                                      doppler_velocity_from_lstsq_using_all_traces,   \
+                                      doppler_velocity_from_ccf_for_one_trace,        \
+                                      doppler_velocity_from_ccf_using_all_traces
+
+
 
 def timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
     """
@@ -340,24 +345,20 @@ def thArPeakFitting(config, enforceRecomputation=False):
 
 def wavelengthCalibration(config, enforceRecomputation=False):
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+    spectrum_paths = [rootFolderProcessedData + path for path in config["WavelengthCalibration"]["inputPathScienceSpectra"]]
     etalon_peak_parameters_paths = [rootFolderProcessedData + path for path in                              \
                                     config["WavelengthCalibration"]["inputPathEtalonPeakParameters"]]
     thar_peak_parameters_path = rootFolderProcessedData + config["WavelengthCalibration"]["inputPathThArPeakParameters"]
-    one_dim_optimal_extracted_paths = [rootFolderProcessedData + path for path in config["WavelengthCalibration"]["outputPath"]]
-
-
-    # The wavelength calibration is added to the 1D optimally extracted orders FITS files, so the latter 
-    # serve both as input and output files 
 
     executables = [WavelengthCalibration]
-    inputPaths = etalon_peak_parameters_paths + [thar_peak_parameters_path] + one_dim_optimal_extracted_paths
-    outputPaths = one_dim_optimal_extracted_paths
+    input_paths = spectrum_paths + etalon_peak_parameters_paths + [thar_peak_parameters_path] 
+    output_paths = [rootFolderProcessedData + path for path in config["WavelengthCalibration"]["outputPath"]]
 
-    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, input_paths, output_paths):
         return
     else:
         wavelengthCalibrator = WavelengthCalibration()
-        wavelengthCalibrator.run(etalon_peak_parameters_paths, thar_peak_parameters_path, one_dim_optimal_extracted_paths)
+        wavelengthCalibrator.run(spectrum_paths, etalon_peak_parameters_paths, thar_peak_parameters_path, output_paths)
 
 
 
@@ -369,20 +370,20 @@ def templateSpectrumConstruction(config, enforceRecomputation=False):
 
     rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
 
-    executables = [TemplateSpectrum]
-    inputPaths = [rootFolderProcessedData + "/" + path for path in config["TemplateConstruction"]["inputPath"]]
+    executables = [doppler_velocity_from_lstsq_for_one_trace, doppler_velocity_from_lstsq_using_all_traces,   \
+                   doppler_velocity_from_ccf_for_one_trace, doppler_velocity_from_ccf_using_all_traces,       \
+                   TemplateSpectrum]
+    spectrumPaths = [rootFolderProcessedData + "/" + path for path in config["TemplateConstruction"]["inputPathScienceSpectra"]]
+    wavelengthPaths = [rootFolderProcessedData + "/" + path for path in config["TemplateConstruction"]["inputPathWavelengths"]] 
+    inputPaths = spectrumPaths + wavelengthPaths
     outputPaths = [rootFolderProcessedData + "/" + config["TemplateConstruction"]["outputPath"]]
     index_best_spectrum_for_template = int(config["TemplateConstruction"]["indexOfBestSpectrumForTemplate"])
 
     if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
         return
     else:
-        template = TemplateSpectrum.create_template(inputPaths, index_best_spectrum_for_template, spline_degree=3, smoothing=0.3)
+        template = TemplateSpectrum.create_template(spectrumPaths, wavelengthPaths, index_best_spectrum_for_template)
         template.persist(outputPaths[0])
-
-
-
-
 
 
 
@@ -519,7 +520,7 @@ if __name__ == "__main__":
     for istep in range(args.first, args.last+1):
         pipeline_step, description = pipeline_steps[istep]
 
-        print("Step {0:2d}: {1}".format(istep, description).ljust(70, ' '), end=' ')
+        print("Step {0:2d}: {1}".format(istep, description).ljust(70, ' '), end=' ', flush=True)
         t1 = time.time()
         pipeline_step(config, enforceRecomputation)
         t2 = time.time()
