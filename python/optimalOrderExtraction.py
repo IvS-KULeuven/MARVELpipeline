@@ -17,6 +17,14 @@ with the readout noise in electrons and the gain in e-/ADU. Both can be a single
 (a FITS image of the same size as the CCD images), e.g. when the CCD is read out through several amplifiers with
 different properties.
 
+Because w is the inverse variance of each pixel, the variance of the extracted spectrum is (Zechmeister et al. 2014)
+
+    variance(spectrum) = 1 / sum(F * F * w)
+
+Its square root is written as the column "spectrum_error", next to "x_pixel" and "spectrum".
+Note: this assumes S is a single exposure. For a combined frame (e.g. a master ThAr made from several exposures)
+the true variance is different, so its spectrum_error is only approximate.
+
 The order mask is the same for all science images, so the pixels to be summed are determined once. For each image
 the computation is then a single gather of those pixels followed by segmented sums.
 """
@@ -164,6 +172,10 @@ class FlatRelativeOptimalExtraction:
         with np.errstate(invalid="ignore", divide="ignore"):
             spectrum = (numerator / denominator).astype(np.float32)
 
+            # Uncertainty of the extracted flux: variance = 1 / sum(F^2 w). Rows where all pixels have weight 0 have
+            # no flux estimate, so their error is NaN as well.
+            spectrum_error = np.where(denominator > 0, np.sqrt(1.0 / denominator), np.nan).astype(np.float32)
+
         # Write one binary table per order/fiber
 
         hdus = [fits.PrimaryHDU()]
@@ -171,9 +183,10 @@ class FlatRelativeOptimalExtraction:
             fib = 5 - ispec % 5
             order = 98 - ispec // 5                                  # 98 (blue) down to 33 (red)
             lo, hi = spectrum_bounds[ispec], spectrum_bounds[ispec + 1]
-            data = np.empty(hi - lo, dtype=[("x_pixel", ">i4"), ("spectrum", ">f4")])
+            data = np.empty(hi - lo, dtype=[("x_pixel", ">i4"), ("spectrum", ">f4"), ("spectrum_error", ">f4")])
             data["x_pixel"] = xpixel[lo:hi]
             data["spectrum"] = spectrum[lo:hi]
+            data["spectrum_error"] = spectrum_error[lo:hi]
             hdu = fits.BinTableHDU(data)
             hdu.header["EXTNAME"] = f"order: {order}, fiber: {fib}"  # Not via name=, which converts to upper case
             hdus.append(hdu)
