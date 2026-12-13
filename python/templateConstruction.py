@@ -82,8 +82,9 @@ from scipy import sparse
 from scipy.interpolate import BSpline
 from scipy.linalg import solveh_banded
 from astropy.io import fits
-from dopplerVelocityEstimation import doppler_velocity_from_ccf_for_one_trace,    \
-                                      doppler_velocity_from_lstsq_for_one_trace
+from dopplerVelocityEstimation import doppler_velocity_from_ccf_for_one_trace,              \
+                                      doppler_velocity_from_lstsq_with_outlier_rejection,  \
+                                      weighted_mean_velocity
 
 
 
@@ -600,19 +601,16 @@ class SpectrumCollection:
 
 
 
-def measure_velocities(spectra, template, initial_velocities, continuum_degree, clip_kappa,
-                       velocity_step=50.0, search_margin=3000.0):
+def measure_velocities(spectra, template, initial_velocities, continuum_degree, clip_kappa, velocity_step=50.0):
     """
     Measure the radial velocity of each spectrum with respect to the template (Step 1 in the module documentation).
 
-    For every order/fiber the velocity is found with the least-squares method of dopplerVelocityEstimation.py
-    (chi-square on a velocity grid, continuum polynomial fitted at each grid point, parabola through the minimum).
-    The velocities of all orders/fibers of one spectrum are then combined into one value:
-        - orders/fibers whose velocity deviates more than clip_kappa robust standard deviations from the median
-          are rejected. A single order/fiber in which the search ended in a wrong local minimum would otherwise
-          dominate the result, because such a minimum can be narrow and get a very small formal error;
-        - the remaining ones are averaged with weights 1/variance (Eq. 14 of Zechmeister et al. 2018), and the
-          uncertainty is computed from their weighted scatter (Eq. 15).
+    The same functions as in the radial velocity extraction are used (dopplerVelocityEstimation.py):
+        - doppler_velocity_from_lstsq_with_outlier_rejection() for every order/fiber: chi-square on a velocity grid
+          with the continuum polynomial fitted at each grid point, parabola through the minimum, only pixels inside
+          the template's wavelength range, pixels weighted with their flux uncertainties, outlying pixels rejected;
+        - weighted_mean_velocity() to combine all orders/fibers of one spectrum: deviating orders/fibers rejected,
+          weighted mean (Eq. 14 of Zechmeister et al. 2018) with uncertainty from the weighted scatter (Eq. 15).
 
     Input:
         spectra:            SpectrumCollection with the spectra and the orders/fibers to use
@@ -623,8 +621,6 @@ def measure_velocities(spectra, template, initial_velocities, continuum_degree, 
         clip_kappa:         rejection threshold, in robust standard deviations, for deviating pixels and for
                             deviating orders/fibers
         velocity_step:      step of the velocity grid of the least-squares search [m/s]
-        search_margin:      pixels that would fall outside the template's wavelength range when shifted by the
-                            initial velocity +- this margin are not used [m/s]
 
     Output:
         velocities:  array with the radial velocity of each spectrum relative to the template frame [m/s]
@@ -654,97 +650,22 @@ def measure_velocities(spectra, template, initial_velocities, continuum_degree, 
         trace_velocities, trace_variances = [], []
         for order, fiber in spectra.traces:
             wavelengths, flux, errors = spectra.read_trace(ispectrum, order, fiber)
-            result = measure_trace_velocity(wavelengths, flux, errors, template.trace_templates[(order, fiber)],
-                                            initial_velocity, velocity_step, continuum_degree, search_margin,
-                                            clip_kappa)
-            if result is not None:
-                trace_velocities.append(result[0])
-                trace_variances.append(result[1])
+            trace_template = template.trace_templates[(order, fiber)]
+            result = doppler_velocity_from_lstsq_with_outlier_rejection(
+                            wavelengths, flux, errors, trace_template, initial_velocity,
+                            template_wavelength_range=trace_template.wavelength_range(), delta_vrad=velocity_step,
+                            polynomial_degree=continuum_degree, clip_kappa=clip_kappa)
+            trace_velocities.append(np.nan if result is None else result[0])
+            trace_variances.append(np.nan if result is None else result[1])
 
-        if len(trace_velocities) < 2:
+        # Combine them: reject deviating orders/fibers, then take the weighted mean of the others
+
+        velocities[ispectrum], uncertainties[ispectrum], is_used = weighted_mean_velocity(trace_velocities,
+                                                                                          trace_variances, clip_kappa)
+        if np.sum(is_used) < 2:
             raise RuntimeError(f"Radial velocity estimation failed for {spectra.spectrum_files[ispectrum].filename()}")
-        trace_velocities = np.array(trace_velocities)
-        trace_variances = np.array(trace_variances)
-
-        # Reject deviating orders/fibers, then take the weighted mean of the others
-
-        deviations = trace_velocities - np.median(trace_velocities)
-        scatter = max(robust_standard_deviation(deviations), np.sqrt(np.median(trace_variances)))
-        is_used = np.abs(deviations) <= clip_kappa * scatter
-        weights = 1.0 / trace_variances[is_used]
-        velocities[ispectrum] = np.sum(weights * trace_velocities[is_used]) / np.sum(weights)
-        weighted_variance = np.sum(weights * (trace_velocities[is_used] - velocities[ispectrum])**2) / np.sum(weights)
-        uncertainties[ispectrum] = np.sqrt(weighted_variance / max(np.sum(is_used) - 1, 1))
 
     return velocities, uncertainties
-
-
-
-
-
-def measure_trace_velocity(wavelengths, flux, errors, trace_template, initial_velocity, velocity_step,
-                           continuum_degree, search_margin, clip_kappa):
-    """
-    Radial velocity of one order/fiber of one spectrum with respect to the template.
-
-    Input:
-        wavelengths:      wavelengths of the pixels [nm]
-        flux:             observed flux
-        errors:           flux uncertainties, or None to give all pixels the same weight
-        trace_template:   TraceTemplate of this order/fiber
-        initial_velocity: starting value of the search [m/s]
-        velocity_step:    step of the velocity grid [m/s]
-        continuum_degree: degree of the continuum polynomial
-        search_margin:    see measure_velocities() [m/s]
-        clip_kappa:       pixels deviating more than clip_kappa robust standard deviations from the best fit are
-                          rejected
-
-    Output:
-        (velocity, variance) in [m/s] and [(m/s)^2], or None if the search failed
-    """
-
-    # Only use pixels that remain within the wavelength range of the template while the search explores velocities
-    # around the starting value. Outside that range the template is not constrained by data.
-
-    minimum_wavelength, maximum_wavelength = trace_template.wavelength_range()
-    lowest_shift = 1.0 + (initial_velocity - search_margin) / SPEED_OF_LIGHT
-    highest_shift = 1.0 + (initial_velocity + search_margin) / SPEED_OF_LIGHT
-    is_inside = (wavelengths / highest_shift >= minimum_wavelength) & (wavelengths / lowest_shift <= maximum_wavelength)
-    num_parameters = continuum_degree + 1
-    if np.sum(is_inside) < 10 * num_parameters:
-        return None
-    flux_scale = np.median(flux[is_inside])
-    wavelengths, flux = wavelengths[is_inside], flux[is_inside] / flux_scale
-    errors = np.ones_like(flux) if errors is None else errors[is_inside] / flux_scale
-
-    # Fit, reject outlying pixels (cosmic hits, bad pixels), and fit again with these pixels at zero weight
-    # (Eqs. 12-13 of Zechmeister et al. 2018). Unrejected, a handful of cosmic hits can increase the velocity scatter
-    # of an order several times. Each pixel is weighted with 1 / error^2.
-
-    weights = 1.0 / errors**2
-    for iteration in range(2):
-        result = doppler_velocity_from_lstsq_for_one_trace(wavelengths, flux, weights, trace_template, initial_velocity,
-                                                           delta_vrad=velocity_step, polynomial_degree=continuum_degree)
-        if result is None:
-            return None
-        velocity, variance, chisquare, continuum_coefficients = result
-        if iteration == 0:
-            model = chebyshev.chebval(wavelengths, continuum_coefficients)                                             \
-                    * trace_template(wavelengths / (1.0 + velocity / SPEED_OF_LIGHT))
-            normalised_residuals = (flux - model) / errors
-            is_used = np.abs(normalised_residuals) <= clip_kappa * robust_standard_deviation(normalised_residuals)
-            weights = np.where(is_used, 1.0 / errors**2, 0.0)
-            initial_velocity = velocity
-
-    # Scale the variance from the chi-square curvature by the reduced chi-square (Zechmeister et al. 2018, Sect. 2.1).
-    # Without flux uncertainties (unit weights) this is what turns it into (m/s)^2; with uncertainties the reduced
-    # chi-square should be close to 1, and the scaling corrects for uncertainties that are somewhat off.
-
-    reduced_chisquare = chisquare / (np.sum(weights > 0) - num_parameters - 1)
-    variance = variance * reduced_chisquare
-    if not (np.isfinite(velocity) and np.isfinite(variance) and variance > 0):
-        return None
-    return velocity, variance
 
 
 
