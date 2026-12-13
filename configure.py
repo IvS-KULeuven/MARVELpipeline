@@ -332,7 +332,7 @@ def createTemplateOutputPath(scienceSpectraForTemplateInputPaths):
 
 
 
-def createRadialVelocitiesOutputPath(oneDimScienceOrdersPaths):
+def createRadialVelocityTimeSeriesOutputPath(oneDimScienceOrdersPaths):
     """
     Create the path of the csv file containing the radial velocities of each given spectrum
 
@@ -341,7 +341,7 @@ def createRadialVelocitiesOutputPath(oneDimScienceOrdersPaths):
                                     the one-dimensional optimally extracted orders. 
         
     Output:
-        - path to the file containing the radial vel
+        - string to path of the file containing the radial velocities
     """
 
     root = "/ProcessedData/RadialVelocity/"
@@ -355,6 +355,29 @@ def createRadialVelocitiesOutputPath(oneDimScienceOrdersPaths):
 
 
 
+
+
+
+
+
+def createRadialVelocitiesPerOrderOutputPath(oneDimScienceOrdersPaths):
+    """
+    Create the path of the csv file containing the radial velocities of each given spectrum
+
+    Input:
+        - oneDimScienceOrdersPaths: list of strings containing the paths of the FITS files with 
+                                    the one-dimensional optimally extracted orders. 
+        
+    Output:
+        - list of paths to the file containing the radial vel
+    """
+
+    root = "/ProcessedData/RadialVelocity/"
+
+    # Filename example: 20230614T194204_ESSSS_H_0600_1d_orders.fits
+
+    outputPaths = [root + Path(path).stem.replace("1d_orders", "vrad_per_order") + ".fits" for path in oneDimScienceOrdersPaths] 
+    return outputPaths
 
 
 
@@ -400,7 +423,8 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
     templateSpectrumInputPaths         = createTemplateInputPaths(rawScienceImagesForTemplate)
     templateWavelengthsInputPaths      = createWavelengthsPaths(templateSpectrumInputPaths)
     templateSpectrumOutputPath         = createTemplateOutputPath(templateSpectrumInputPaths)
-    radialVelocitiesOutputPath         = createRadialVelocitiesOutputPath(oneDimScienceOrdersPaths)
+    vradTimeSeriesOutputPath           = createRadialVelocityTimeSeriesOutputPath(oneDimScienceOrdersPaths)
+    vradPerOrderOutputPath             = createRadialVelocitiesPerOrderOutputPath(oneDimScienceOrdersPaths)
     
 
     config_yaml = {"Configuration":
@@ -497,8 +521,10 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
                   "RadialVelocityExtraction":
                   {
                     "inputPathScienceSpectra": oneDimScienceOrdersPaths,
+                    "inputPathWavelengths": wavelengthsPaths,
                     "inputPathTemplate": templateSpectrumOutputPath,
-                    "outputPath": radialVelocitiesOutputPath
+                    "outputPathVradTimeSeries": vradTimeSeriesOutputPath,
+                    "outputPathVradPerOrder": vradPerOrderOutputPath
                   }
 
                  }

@@ -20,6 +20,7 @@ from etalonPeakFitting import EtalonPeakFitting
 from thArPeakFitting import ThArPeakFitting
 from wavelengthCalibration import WavelengthCalibration
 from templateConstruction import TemplateSpectrum 
+from radialVelocity import RadialVelocityExtractor
 from dopplerVelocityEstimation import doppler_velocity_from_lstsq_for_one_trace,      \
                                       doppler_velocity_from_lstsq_using_all_traces,   \
                                       doppler_velocity_from_ccf_for_one_trace,        \
@@ -391,6 +392,34 @@ def templateSpectrumConstruction(config, enforceRecomputation=False):
 
 
 
+def radialVelocityExtraction(config, enforceRecomputation=False):
+
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+
+    executables = [doppler_velocity_from_lstsq_for_one_trace, doppler_velocity_from_lstsq_using_all_traces,   \
+                   doppler_velocity_from_ccf_for_one_trace, doppler_velocity_from_ccf_using_all_traces,       \
+                   RadialVelocityExtractor]
+    scienceSpectraPaths = [rootFolderProcessedData + "/" + path for path in config["RadialVelocityExtraction"]["inputPathScienceSpectra"]]
+    wavelengthsPaths = [rootFolderProcessedData + "/" + path for path in config["RadialVelocityExtraction"]["inputPathWavelengths"]]
+    templateSpectrumPath = rootFolderProcessedData + "/" + config["RadialVelocityExtraction"]["inputPathTemplate"]
+    inputPaths = scienceSpectraPaths + wavelengthsPaths + [templateSpectrumPath]
+    outputPathVradTimeSeries = rootFolderProcessedData + "/" + config["RadialVelocityExtraction"]["outputPathVradTimeSeries"]
+    outputPathsVradPerOrder = [rootFolderProcessedData + "/" + path for path in                          \
+                               config["RadialVelocityExtraction"]["outputPathVradPerOrder"]]
+    outputPaths = outputPathsVradPerOrder + [outputPathVradTimeSeries]
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        radialVelocityExtractor = RadialVelocityExtractor()
+        radialVelocityExtractor.run(scienceSpectraPaths, wavelengthsPaths, templateSpectrumPath, outputPathsVradPerOrder, \
+                                    outputPathVradTimeSeries)
+
+
+
+
+
+
 
 # To get help, run with:
 #    $ python marvelpipe -h
@@ -442,7 +471,8 @@ if __name__ == "__main__":
                          9: [etalonPeakFitting,             'Etalon peak fitting'],
                         10: [thArPeakFitting,               'ThAr peak fitting'],
                         11: [wavelengthCalibration,         'Wavelength calibration'],
-                        12: [templateSpectrumConstruction,  'Template spectrum construction']}
+                        12: [templateSpectrumConstruction,  'Template spectrum construction'],
+                        13: [radialVelocityExtraction,      'Radial velocity extraction']}
 
 
     # Create some help text when the --help or -h option was specified
