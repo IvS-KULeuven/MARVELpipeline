@@ -62,6 +62,7 @@ class MasterDark:
             hdr["cols"] = num_col
             hdr["std_dark"] = np.std(masterDark)
             hdr["exptime"] = darkExposureTime
+            hdr["nframes"] = (len(rawDarkImagePaths), "Number of raw dark frames combined")
             outputParentPath = Path(outputFileName).parent.absolute()
             if not os.path.exists(outputParentPath):
                 os.makedirs(outputParentPath)

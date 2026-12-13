@@ -42,15 +42,17 @@ class BiasAndDarkCorrectedScienceFrames:
         masterBias = tools.getImage(masterBiasPath)
         masterDark = tools.getImage(masterDarkPath)
 
-        # Extract the exposure time for which the dark current image was measured. 
+        # Number of raw frames combined into each master frame. They determine the noise of the master frames, which
+        # the subtraction adds to every science frame; the optimal extraction needs them for its pixel variances.
+        # Master frames made before these keywords existed give None, and then no master-frame noise is assumed.
+
+        numBiasFrames = fits.getheader(masterBiasPath).get("NFRAMES")
+        numDarkFrames = fits.getheader(masterDarkPath).get("NFRAMES")
+
+        # Extract the exposure time for which the dark current image was measured.
 
         darkFileStem = Path(masterDarkPath).stem
         darkExposureTime = float(darkFileStem[-4:])
-        
-        # Compute a median bias and dark level
-
-        darkLevel = np.median(masterDark)
-        biasLevel = np.median(masterBias)
 
         # Verify if the output file list has the same size as the input file list
 
@@ -68,15 +70,20 @@ class BiasAndDarkCorrectedScienceFrames:
             scienceFileStem = Path(rawScienceImagePaths[n]).stem
             scienceExposureTime = float(scienceFileStem[-4:])
 
-            scienceImage = scienceImage - biasLevel - darkLevel / darkExposureTime * scienceExposureTime
+            # Subtract the master bias and the master dark, scaled to the exposure time, pixel by pixel. This removes
+            # the bias structure (e.g. different levels per readout amplifier) and the hot pixels. The price is that
+            # the noise of the master frames is added to every science frame (see the algorithm description).
+
+            scienceImage = scienceImage - masterBias - masterDark / darkExposureTime * scienceExposureTime
 
             # Zero all negative values
 
             scienceImage[scienceImage < 0] = 0
 
-            # Convert float64 values in science images to int32 
+            # Convert float64 values in science images to int32. Round rather than truncate: the scaled dark is not
+            # an integer, and truncation would lower every pixel by 0.5 ADU on average.
 
-            biasAndDarkSubtractedScienceImages.append(scienceImage.astype(np.int32))
+            biasAndDarkSubtractedScienceImages.append(np.rint(scienceImage).astype(np.int32))
 
             if outputPaths is not None:
 
@@ -92,6 +99,14 @@ class BiasAndDarkCorrectedScienceFrames:
                 hdr = fits.Header()
                 hdr["rows"] = num_row
                 hdr["cols"] = num_col
+
+                # What the optimal extraction needs to compute the noise added by the master frames:
+                # S = S_raw - B - DARKSCAL * D, with B a median of NBIAS frames and D a median of NDARK frames minus B
+
+                if numBiasFrames is not None and numDarkFrames is not None:
+                    hdr["NBIAS"] = (int(numBiasFrames), "Number of raw frames in the master bias")
+                    hdr["NDARK"] = (int(numDarkFrames), "Number of raw frames in the master dark")
+                    hdr["DARKSCAL"] = (scienceExposureTime / darkExposureTime, "Scale factor of the subtracted master dark")
 
                 # Save the the image to the FITS file
 

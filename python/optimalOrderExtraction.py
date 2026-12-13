@@ -9,13 +9,27 @@ For each order/fiber and each CCD row:
 where S is the science image and F the master flat, summed over the cross-order pixels given by the 2D order mask.
 For the science fibers (2-5) pixels with S <= std(dark) get weight 0. Fiber 1 (calibration) is not thresholded.
 
-The images are in ADU. The variance of a pixel, in ADU^2, is the readout noise plus the photon noise:
+The images are in ADU. The variance of a pixel, in ADU^2, is the readout noise plus the photon noise plus the noise
+of the master frames that were subtracted from it:
 
-    variance(S) = (readout_noise / gain)^2 + max(S, 0) / gain
+    variance(S) = (readout_noise / gain)^2 + max(S, 0) / gain + variance(master frames)
 
 with the readout noise in electrons and the gain in e-/ADU. Both can be a single number for the whole CCD, or a map
 (a FITS image of the same size as the CCD images), e.g. when the CCD is read out through several amplifiers with
 different properties.
+
+The science image was corrected (biasAndDarkCorrection.py) as S = S_raw - B - k D, with B the master bias (a median
+of N_B bias frames), D the master dark (a median of N_D dark frames minus B) and k the ratio of the exposure times of
+the science and dark frames. Written in terms of the two medians, S = S_raw - (1 - k) B - k median(darks), so
+
+    variance(master frames) = (1 - k)^2 var(B) + k^2 var(median(darks))
+    var(B)              = c(N_B) / N_B * (readout_noise / gain)^2
+    var(median(darks))  = c(N_D) / N_D * ((readout_noise / gain)^2 + max(D, 0) / gain)
+
+where c(N) = N * variance of the median of N standard normal values (1 for N <= 2, 1.43 for N = 5, pi/2 for large N)
+accounts for a median being noisier than a mean. N_B, N_D and k are read from the header keywords NBIAS, NDARK and
+DARKSCAL of the science image; without them the master-frame noise is taken as zero. This noise is the same in all
+images corrected with the same master frames, so it does not average out between exposures.
 
 Because w is the inverse variance of each pixel, the variance of the extracted spectrum is (Zechmeister et al. 2014)
 
@@ -31,6 +45,7 @@ the computation is then a single gather of those pixels followed by segmented su
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 import numpy as np
 from astropy.io import fits
 
@@ -87,7 +102,9 @@ class FlatRelativeOptimalExtraction:
     def run(self, master_dark_path, master_flat_path, order_mask_path, science_paths, output_paths):
         """
         Input:
-            master_dark_path:  path to the master dark FITS file (only the STD_DARK keyword is used)
+            master_dark_path:  path to the master dark FITS file: its STD_DARK keyword sets the threshold below which
+                               science-fiber pixels get weight 0, and its image gives the dark current needed for
+                               the noise of the master frames
             master_flat_path:  path to the master flat FITS file
             order_mask_path:   path to the FITS file with the 2D order mask (ridge, lower and upper boundaries)
             science_paths:     list of paths to the bias and dark subtracted science images
@@ -136,35 +153,43 @@ class FlatRelativeOptimalExtraction:
         readout_noise = self.detector_values_at_pixels(self.readout_noise, "readout noise", image_shape, pixel_index)
         rn2 = (readout_noise / gain)**2                                  # [ADU^2]
 
+        # Dark current of the master dark at the extracted pixels [ADU], for the noise of the master frames
+
+        dark_pixels = fits.getdata(master_dark_path).ravel()[pixel_index].astype(np.float32)
+
         # Read the images in a background thread, so that reading the next image overlaps with processing
         # the current one. Reading the whole image at once (no memmap) is much faster than gathering from a memmap.
 
         with ThreadPoolExecutor(max_workers=1) as reader:
-            next_image = reader.submit(fits.getdata, science_paths[0], memmap=False) if len(science_paths) > 0 else None
+            read = lambda path: fits.getdata(path, header=True, memmap=False)
+            next_image = reader.submit(read, science_paths[0]) if len(science_paths) > 0 else None
 
             for i, output_path in enumerate(output_paths[:len(science_paths)]):
-                science = next_image.result()
+                science, header = next_image.result()
                 if i + 1 < len(science_paths):
-                    next_image = reader.submit(fits.getdata, science_paths[i + 1], memmap=False)
+                    next_image = reader.submit(read, science_paths[i + 1])
+                master_variance = master_frame_variance(header, rn2, dark_pixels, gain)
                 self._extract_one_image(science, output_path, pixel_index, seg_start, is_calibration_pixel,
-                                        flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark, rn2, gain,
-                                        num_spectra)
+                                        flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark,
+                                        rn2 + master_variance, gain, num_spectra)
 
 
 
     @staticmethod
     def _extract_one_image(science, output_path, pixel_index, seg_start, is_calibration_pixel,
-                           flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark, rn2, gain, num_spectra):
+                           flat_pixels, flat_flat, spectrum_bounds, xpixel, stdev_dark, flux_independent_variance,
+                           gain, num_spectra):
 
         science_pixels = science.ravel()[pixel_index].astype(np.float64)
         if science.dtype.kind == "f":
             science_pixels = np.trunc(science_pixels)                # Images are processed as integer counts
         del science
 
-        # Inverse variance of each pixel [1/ADU^2]: readout noise plus photon noise. Negative values (noise around
-        # zero flux) have no photon noise; without the max() they could even give negative weights.
+        # Inverse variance of each pixel [1/ADU^2]: readout noise and master-frame noise (flux_independent_variance)
+        # plus photon noise. Negative values (noise around zero flux) have no photon noise; without the max() they
+        # could even give negative weights.
 
-        weights = 1.0 / (rn2 + np.maximum(science_pixels, 0.0) / gain)
+        weights = 1.0 / (flux_independent_variance + np.maximum(science_pixels, 0.0) / gain)
         weights[~is_calibration_pixel & (science_pixels <= stdev_dark)] = 0.0
 
         numerator = np.add.reduceat(science_pixels * flat_pixels * weights, seg_start)
@@ -193,3 +218,42 @@ class FlatRelativeOptimalExtraction:
 
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
         fits.HDUList(hdus).writeto(output_path, overwrite=True)
+
+
+
+def master_frame_variance(header, rn2, dark_pixels, gain):
+    """
+    Variance that the subtraction of the master bias and master dark adds to each pixel of a science image
+    (see the module documentation).
+
+    Input:
+        header:       FITS header of the bias and dark corrected science image, with NBIAS, NDARK and DARKSCAL
+        rn2:          squared readout noise [ADU^2], a number or one value per extracted pixel
+        dark_pixels:  master dark (dark current in the dark exposure time) at the extracted pixels [ADU]
+        gain:         gain [e-/ADU], a number or one value per extracted pixel
+
+    Output:
+        variance [ADU^2] per extracted pixel, or 0.0 if the header lacks the keywords
+    """
+    if not all(keyword in header for keyword in ("NBIAS", "NDARK", "DARKSCAL")):
+        return 0.0
+    num_bias, num_dark, dark_scale = int(header["NBIAS"]), int(header["NDARK"]), float(header["DARKSCAL"])
+    bias_variance = median_variance_factor(num_bias) / num_bias * rn2
+    dark_variance = median_variance_factor(num_dark) / num_dark * (rn2 + np.maximum(dark_pixels, 0.0) / gain)
+    return ((1.0 - dark_scale)**2 * bias_variance + dark_scale**2 * dark_variance).astype(np.float32)
+
+
+
+@lru_cache(maxsize=None)
+def median_variance_factor(num_values):
+    """
+    c(N) = N * variance of the median of N independent standard normal values, i.e. how much noisier a median is
+    than a mean. It is 1 for N <= 2 (the median of 2 values is their mean), about 1.35 for N = 3, 1.43 for N = 5, and
+    tends to pi/2 for large N. Computed once per N by a Monte-Carlo simulation with a fixed seed (precision ~0.5%).
+    """
+    if num_values <= 2:
+        return 1.0
+    if num_values > 50:
+        return np.pi / 2.0
+    samples = np.random.default_rng(20261213).standard_normal((100000, num_values))
+    return float(num_values * np.var(np.median(samples, axis=1)))

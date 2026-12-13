@@ -86,6 +86,7 @@ class MasterBias:
         hdr["rows"] = num_row
         hdr["cols"] = num_col
         hdr["std_bias"] = stdBias
+        hdr["nframes"] = (len(self.rawBiasPaths), "Number of raw bias frames combined")
 
         outputParentPath = Path(outputFileName).parent.absolute()
         if not os.path.exists(outputParentPath):
