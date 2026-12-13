@@ -275,17 +275,22 @@ class WavelengthCalibration:
             fits.Column(name='used', format='L', array=solution["is_used"])])
         header = lines_table.header
         header['EXTNAME'] = "WAVELENGTH_SOLUTION"
-        header['DEGREE'] = (self.polynomial_degree, "Maximum total degree of the 2D Chebyshev polynomial")
-        header['NUMROWS'] = (self.num_rows, "Pixel coordinate normalisation: t = 2 x / (NUMROWS-1) - 1")
-        header['ORDERMIN'] = (self.lowest_order, "Order normalisation: u = 2 (m - ORDERMIN) / (ORDERMAX - ORDERMIN) - 1")
-        header['ORDERMAX'] = (self.highest_order, "See ORDERMIN")
+        # A comment fits on the 80-character card only if it has at most 47 characters (astropy truncates longer
+        # ones with a warning). The formulas therefore go into COMMENT cards, each at most 72 characters.
+        header['DEGREE'] = (self.polynomial_degree, "Max. total degree of the 2D Chebyshev polynom.")
+        header['NUMROWS'] = (self.num_rows, "Number of rows, for t (see COMMENT)")
+        header['ORDERMIN'] = (self.lowest_order, "Lowest order, for u (see COMMENT)")
+        header['ORDERMAX'] = (self.highest_order, "Highest order, for u (see COMMENT)")
         header['NLINES'] = (len(solution["is_used"]), "Number of ThAr lines passing the precision cuts")
         header['NUSED'] = (int(solution["is_used"].sum()), "Number of ThAr lines used in the final fit")
         header['CLIPSIG'] = (self.clip_sigma, "Rejection threshold [robust sigma]")
         header['NITER'] = (solution["num_iterations"], "Number of rejection iterations")
         header['RMS'] = (solution["rms"], "RMS of the residuals of the used lines [m/s]")
-        header['ROBSTD'] = (solution["robust_scatter"], "Robust stdev of the residuals of the used lines [m/s]")
-        header['COMMENT'] = "order * wavelength [nm] = sum_k coefficient_k T_i(t) T_j(u), see the COEFFICIENTS HDU"
+        header['ROBSTD'] = (solution["robust_scatter"], "Robust stdev of the used lines' residuals [m/s]")
+        header.add_comment("order * wavelength [nm] = sum_k coefficient_k T_i(t) T_j(u),")
+        header.add_comment("with the coefficients and degrees (i, j) in the COEFFICIENTS HDU,")
+        header.add_comment("t = 2 x / (NUMROWS - 1) - 1 for pixel row x, and")
+        header.add_comment("u = 2 (m - ORDERMIN) / (ORDERMAX - ORDERMIN) - 1 for order m.")
 
         terms = np.array(self.polynomial_terms())
         coefficients_table = fits.BinTableHDU.from_columns([

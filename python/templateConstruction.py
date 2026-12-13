@@ -270,7 +270,7 @@ class TemplateSpectrum:
                         index_reference_spectrum: int = None, num_iterations: int = 2, knots_per_pixel: float = 1.0,
                         continuum_degree: int = 3, clip_kappa: float = 5.0, max_clip_iterations: int = 3,
                         penalty: float = 1e-3, exclude_fibers: list = None, exclude_orders: list = None,
-                        calibration_fiber: int = 1, verbose: bool = True) -> 'TemplateSpectrum':
+                        calibration_fiber: int = 1, verbose: bool = False) -> 'TemplateSpectrum':
         """
         Build a template by co-adding observed spectra (see the module documentation for the algorithm).
 
