@@ -84,29 +84,37 @@ usage: marvelpipe.py [-h] [-i INSTRUMENT] [-f FIRST] [-l LAST] [-r] configfile
 
 MARVEL Data Reduction Pipeline Steps:
 
- 1) Compute master bias image
- 2) Compute master dark image
- 3) Compute master flat image
- 4) Compute master ThAr image
- 5) Correct CCD images for bias and dark
- 6) Determine 2D mask of the orders
- 7) Extract 1D orders
+ 1) Master bias image
+ 2) Master dark image
+ 3) Master flat image
+ 4) Master ThAr image
+ 5) Bias and dark correction of CCD images
+ 6) 2D mask determination of each order
+ 7) Optimal 1D order extraction of all orders/fibers
+ 8) 1D flatfield profile extraction from master flat
+ 9) Etalon peak fitting
+ 10) ThAr peak fitting
+ 11) Wavelength calibration
+ 12) Template spectrum construction
+ 13) Radial velocity extraction
+ 14) Etalon drift measurement
 
 positional arguments:
-  configfile                YAML configuration file
+  configfile            YAML configuration file
 
 options:
-  -h, --help                Show this help message and exit
+  -h, --help            show this help message and exit
   -i INSTRUMENT, --instrument INSTRUMENT
-                            YAML instrument configuration file (default: instrument.yaml in the repository root)
-  -f FIRST, --first FIRST   First pipeline step to execute (default: 1)
-  -l LAST, --last LAST      Last pipeline step to execute (default: 7)
+                        YAML instrument configuration file (default: instrument.yaml in the repository root)
+  -f FIRST, --first FIRST
+                        First pipeline step to execute (default: 1)
+  -l LAST, --last LAST  Last pipeline step to execute (default: 14)
+  -r, --recompute       Enforce recomputation of all pipeline output (default: False)
 
 Examples:
    $ python marvelpipe.py config.yaml              - Run all pipeline steps on the files specified in config.yaml
    $ python marvelpipe.py -f 3 config.yaml         - Run pipeline steps 3, 4, ... until the end
    $ python marvelpipe.py -f 3 -l 6 config.yaml    - Run pipeline steps 3, 4, 5, and 6
-
 ```
 
 If you want to run the entire pipeline, simply run:
