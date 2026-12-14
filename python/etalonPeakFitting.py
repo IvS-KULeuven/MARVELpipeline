@@ -13,11 +13,15 @@ Note: the column 'err_sigma' contains the standard error of sigma^2, not of sigm
 """
 
 import os
+import re
 import bisect
 import numpy as np
 from astropy.io import fits
 
 
+
+# Image type of a frame with an etalon in the calibration fiber (fiber 1), e.g. ESSSS or ETTTT, in the file name
+ETALON_FRAME = re.compile(r"_E[A-Z]{4}_")
 
 COLUMNS = ["background", "center", "sigma", "amplitude", "err_background", "err_center",
            "err_sigma", "err_amplitude", "reduced_chisquare", "sigma_noise"]
@@ -41,8 +45,8 @@ class EtalonPeakFitting:
 
         for input_path, output_path in zip(input_paths, output_paths):
 
-            if "ESSSS" not in input_path:                    # Only frames with an etalon in the calibration fiber
-                continue
+            if not ETALON_FRAME.search(os.path.basename(input_path)):   # Only frames with an etalon in the
+                continue                                                 # calibration fiber (ESSSS, ETTTT, ...)
 
             # Collect the fit windows of all peaks of all orders in this file
 

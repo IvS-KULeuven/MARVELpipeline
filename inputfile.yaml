@@ -45,6 +45,12 @@ rawScienceImagesForVradTemplate:
   - RawData/ScienceFrames/20230507T075405_ESSSS_H_0300.fits
   - RawData/ScienceFrames/20230507T075752_ESSSS_H_0600.fits
 indexOfBestRawScienceImageForVradTemplate: 3
+rawEtalonReferenceImages:
+  - RawData/CalibrationImages/Etalon_ThAr/20230504T141003_ETTTT_H_0015.fits
+  - RawData/CalibrationImages/Etalon_ThAr/20230504T141204_ETTTT_H_0015.fits
+  - RawData/CalibrationImages/Etalon_ThAr/20230504T141408_ETTTT_H_0015.fits
+  - RawData/CalibrationImages/Etalon_ThAr/20230504T141606_ETTTT_H_0015.fits
+  - RawData/CalibrationImages/Etalon_ThAr/20230504T141808_ETTTT_H_0015.fits
 
 
 

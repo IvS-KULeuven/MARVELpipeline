@@ -21,6 +21,7 @@ from thArPeakFitting import ThArPeakFitting
 from wavelengthCalibration import WavelengthCalibration
 from templateConstruction import TemplateSpectrum 
 from radialVelocity import RadialVelocityExtractor
+from etalonDriftMeasurement import EtalonDriftMeasurement
 from dopplerVelocityEstimation import doppler_velocity_from_lstsq_for_one_trace,      \
                                       doppler_velocity_from_lstsq_using_all_traces,   \
                                       doppler_velocity_from_ccf_for_one_trace,        \
@@ -421,6 +422,38 @@ def radialVelocityExtraction(config, enforceRecomputation=False):
 
 
 
+
+def etalonDriftMeasurement(config, enforceRecomputation=False):
+
+    rootFolderProcessedData = config["Configuration"]["rootFolderProcessedData"]
+    if "EtalonDriftMeasurement" not in config:
+        sys.exit("\nError: the configuration file has no section EtalonDriftMeasurement. It was probably made before "
+                 "this step existed: regenerate it with configure.py.")
+    settings = config["EtalonDriftMeasurement"]
+
+    referencePeakPaths = [rootFolderProcessedData + path for path in settings["inputPathReferencePeakParameters"]]
+    wavelengthPath = rootFolderProcessedData + settings["inputPathWavelengths"]
+    peakPaths = [rootFolderProcessedData + path for path in settings["inputPathPeakParameters"]]
+    outputPaths = [rootFolderProcessedData + path for path in settings["outputPath"]]
+
+    if len(referencePeakPaths) == 0:
+        print("no reference etalon frames (rawEtalonReferenceImages) given, skipped", end=' ')
+        return
+
+    executables = [EtalonDriftMeasurement]
+    inputPaths = referencePeakPaths + [wavelengthPath] + peakPaths
+
+    if not enforceRecomputation and timestampsImplyNoNeedToRecomputeOutput(executables, inputPaths, outputPaths):
+        return
+    else:
+        EtalonDriftMeasurement().run(referencePeakPaths, wavelengthPath, peakPaths, outputPaths)
+
+
+
+
+
+
+
 # To get help, run with:
 #    $ python marvelpipe -h
 
@@ -472,7 +505,8 @@ if __name__ == "__main__":
                         10: [thArPeakFitting,               'ThAr peak fitting'],
                         11: [wavelengthCalibration,         'Wavelength calibration'],
                         12: [templateSpectrumConstruction,  'Template spectrum construction'],
-                        13: [radialVelocityExtraction,      'Radial velocity extraction']}
+                        13: [radialVelocityExtraction,      'Radial velocity extraction'],
+                        14: [etalonDriftMeasurement,        'Etalon drift measurement']}
 
 
     # Create some help text when the --help or -h option was specified

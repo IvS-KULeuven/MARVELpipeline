@@ -385,6 +385,27 @@ def createRadialVelocitiesPerOrderOutputPath(oneDimScienceOrdersPaths):
 
 
 
+def createEtalonDriftOutputPath(etalonPeakFitParametersPaths: [str]):
+    """
+    Create the paths of the FITS files containing the measured etalon drift of each frame.
+
+    Input:
+        etalonPeakFitParametersPaths: list of paths to the FITS files with the etalon peak fit parameters
+
+    Output:
+        list of relative paths to the FITS files with the etalon drift
+    """
+
+    root = "/ProcessedData/EtalonDrift/"
+    return [root + Path(path).stem.replace("_etalon_peak_fitparameters", "_etalon_drift") + ".fits"
+            for path in etalonPeakFitParametersPaths]
+
+
+
+
+
+
+
 def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedData, outputfile="config.yaml"):
     """
     Create the dvc input file that can be used to run dvc.
@@ -410,14 +431,20 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
     if indexOfBestSpectrumForTemplate >= len(rawScienceImagesForTemplate):
         sys.exit("Error: index of best spectrum for template larger than length of raw science images for Vrad template")
 
+    rawEtalonReferenceImages = yaml_input.get("rawEtalonReferenceImages", [])
+
     biasAndDarkSubtractedSciencePaths  = createBiasAndDarkSubtractedScienceOutputPath(yaml_input["rawScienceImages"])
+    biasAndDarkSubtractedEtalonPaths   = createBiasAndDarkSubtractedScienceOutputPath(rawEtalonReferenceImages)
     smoothMasterPath                   = createMaskOutputPathPrefix(masterFlatPath) + "_smoothed_master_flat.fits"
     maskBoundariesPath                 = createMaskOutputPathPrefix(masterFlatPath) + "_2d_mask_boundaries.fits"
     maskVisualisationImagePath         = createMaskOutputPathPrefix(masterFlatPath) + "_2d_mask_image.fits"
     oneDimScienceOrdersPaths           = createScienceOptimalOrderExtractionOutputPath(biasAndDarkSubtractedSciencePaths)
+    oneDimEtalonOrdersPaths            = createScienceOptimalOrderExtractionOutputPath(biasAndDarkSubtractedEtalonPaths)
     oneDimOrderExtractedMasterFlatPath = createOneDimOrderExtractedMasterFlatPath(masterFlatPath)
     oneDimThArOrdersPath               = createThArOptimalOrderExtractionOutputPath(masterThArPath)
     etalonPeakFitParametersPath        = createEtalonPeakFittingOutputPath(oneDimScienceOrdersPaths)
+    referenceEtalonPeakFitParametersPath = createEtalonPeakFittingOutputPath(oneDimEtalonOrdersPaths)
+    etalonDriftOutputPath              = createEtalonDriftOutputPath(etalonPeakFitParametersPath)
     tharPeakFitParametersPath          = createThArPeakFittingOutputPath(oneDimThArOrdersPath)
     wavelengthsPaths                   = createWavelengthsPaths(oneDimScienceOrdersPaths)
     templateSpectrumInputPaths         = createTemplateInputPaths(rawScienceImagesForTemplate)
@@ -459,8 +486,8 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
 
                   "BiasAndDarkSubtractedScienceImage":
                   {
-                    "inputPath" : yaml_input["rawScienceImages"],
-                    "outputPath" : biasAndDarkSubtractedSciencePaths
+                    "inputPath" : yaml_input["rawScienceImages"] + rawEtalonReferenceImages,
+                    "outputPath" : biasAndDarkSubtractedSciencePaths + biasAndDarkSubtractedEtalonPaths
                   },
 
                   "TwoDimensionalOrderMaskTracing":
@@ -478,8 +505,8 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
 
                   "OptimalOrderExtraction":
                   { 
-                    "inputPath": biasAndDarkSubtractedSciencePaths + [masterThArPath],
-                    "outputPath": oneDimScienceOrdersPaths + [oneDimThArOrdersPath]
+                    "inputPath": biasAndDarkSubtractedSciencePaths + biasAndDarkSubtractedEtalonPaths + [masterThArPath],
+                    "outputPath": oneDimScienceOrdersPaths + oneDimEtalonOrdersPaths + [oneDimThArOrdersPath]
                   },
 
                   "OneDimensionalOrderExtractedMasterFlat":
@@ -491,8 +518,8 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
 
                   "EtalonPeakFitting":
                   { 
-                    "inputPath": oneDimScienceOrdersPaths,
-                    "outputPath": etalonPeakFitParametersPath
+                    "inputPath": oneDimScienceOrdersPaths + oneDimEtalonOrdersPaths,
+                    "outputPath": etalonPeakFitParametersPath + referenceEtalonPeakFitParametersPath
                   },
 
                   "ThArPeakFitting":
@@ -525,6 +552,14 @@ def create_yaml_configfile(yaml_input, rootFolderRawData, rootFolderProcessedDat
                     "inputPathTemplate": templateSpectrumOutputPath,
                     "outputPathVradTimeSeries": vradTimeSeriesOutputPath,
                     "outputPathVradPerOrder": vradPerOrderOutputPath
+                  },
+
+                  "EtalonDriftMeasurement":
+                  {
+                    "inputPathReferencePeakParameters": referenceEtalonPeakFitParametersPath,
+                    "inputPathWavelengths": wavelengthsPaths[0],
+                    "inputPathPeakParameters": etalonPeakFitParametersPath,
+                    "outputPath": etalonDriftOutputPath
                   }
 
                  }
