@@ -61,8 +61,8 @@
     \end{minipage}
     \begin{tabular}{l l}
     \textbf{Ref:} & \texttt{MARVEL-KUL-TN-00?} \\
-    \textbf{Issue:} & 1 \hspace*{10mm} \textbf{Revision:} 0  \\
-    \textbf{Date:} & 2022-08-01 \\
+    \textbf{Issue:} & 1 \hspace*{10mm} \textbf{Revision:} 5  \\
+    \textbf{Date:} & 2026-12-13 \\
     \textbf{Page:} & \thepage/\pageref{LastPage}  \\
     \end{tabular}
 }
@@ -109,7 +109,7 @@
 \begin{tabularx}{\textwidth}{l  l  l  X  c}
                 & \textbf{Name} & \textbf{Affiliation} & \hspace{10mm} \textbf{Signature} & \textbf{Date} \\
     \hline
-    \textbf{Author(s)}   & & KU Leuven   &  & 2022-08-01  \\
+    \textbf{Author(s)}   & Joris De Ridder & KU Leuven   &  & 2026-12-13  \\
     \textbf{Reviewer(s)} & & KU Leuven   &  & \\
                          & & KU Leuven   &  & \\
     \textbf{Approved}    & Bart Vandenbussche & KU Leuven   &  &             \\
@@ -132,6 +132,11 @@
         \textbf{Issue} & \textbf{Rev.} & \textbf{Date} & \textbf{Change description} \\
         \hline
         1 & 0 & 2022-08-01 & Initial version. \\
+        1 & 1 & 2026-12-13 & Description of the algorithms currently implemented in the pipeline. \\
+        1 & 2 & 2026-12-13 & Bias and dark correction of the science frames now pixel by pixel. \\
+        1 & 3 & 2026-12-13 & Noise of the master bias and dark included in the extraction variance. \\
+        1 & 4 & 2026-12-13 & Origin of the spurious etalon drifts in the simulated data. \\
+        1 & 5 & 2026-12-13 & Etalon drift measurement added as step 14; results on simulated data and detector values removed. \\
     \end{tabularx}
 }
 
@@ -159,6 +164,13 @@
 \section{Abstract}
 %------------------
 
+This document describes the algorithms that are currently implemented in the MARVEL radial-velocity data reduction
+pipeline (the Python code in the folder \texttt{python/}, driven by \texttt{marvelpipe.py}). For each of the 14
+pipeline steps it gives the purpose, the inputs and outputs, the mathematical model and the numerical method, the
+default parameters, and the known limitations.
+
+The description follows the code as it is, including its simplifications. Where the code deviates from the
+ideal treatment, this is stated explicitly, so that the document can also serve as a list of open issues.
 
 
 
@@ -170,12 +182,27 @@
 \subsection{Applicable Documents}
 %--------------------------------
 
+None.
 
 
 %-------------------------------
 \subsection{Reference Documents}
 %-------------------------------
 
+{
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{| l | X |}
+        \hline
+        [RD1] & Zechmeister M., Anglada-Escud\'e G., Reiners A., 2014, A\&A 561, A59: Flat-relative optimal extraction. \\ \hline
+        [RD2] & Zechmeister M., Reiners A., Amado P.J., et al., 2018, A\&A 609, A12: Spectrum radial velocity analyser (SERVAL). \\ \hline
+        [RD3] & Bauer F.F., Zechmeister M., Reiners A., 2015, A\&A 581, A117: Calibrating echelle spectrographs with Fabry-P\'erot etalons. \\ \hline
+        [RD4] & Cersullo F., Coffinet A., Chazelas B., Lovis C., Pepe F., 2019, A\&A 624, A122: A new wavelength calibration for echelle spectrographs using Fabry-P\'erot etalons. \\ \hline
+        [RD5] & Eilers P.H.C., Marx B.D., 1996, Statistical Science 11, 89: Flexible smoothing with B-splines and penalties. \\ \hline
+        [RD6] & Cormode G., Korn F., Muthukrishnan S., Srivastava D., 2005, ICDE: Effective computation of biased quantiles over data streams. \\ \hline
+        [RD7] & Haidar H., et al., 2024, Proc. SPIE: MARVEL: development and strategies of the calibration system. \\ \hline
+        [RD8] & Terrien R.C., et al., 2021, AJ 161, 252: Broadband stability of the Habitable Zone Planet Finder Fabry-P\'erot etalon calibration system. \\ \hline
+    \end{tabularx}
+}
 
 
 %--------------------
@@ -186,10 +213,17 @@
     \renewcommand{\arraystretch}{1.2}
     \begin{tabularx}{\textwidth}{| l | X |}
         \hline
-        CCD   & Charge-coupled device                \\ \hline
-        FWHM  & Full Width at Half Maximum           \\ \hline
-        RMS   & Root mean square                     \\ \hline
-        RV    & Radial Velocity                     \\ \hline
+        ADU   & Analog-to-digital unit                                   \\ \hline
+        BIC   & Bayesian information criterion                           \\ \hline
+        CCD   & Charge-coupled device                                    \\ \hline
+        CCF   & Cross-correlation function                               \\ \hline
+        FWHM  & Full Width at Half Maximum                               \\ \hline
+        MAD   & Median absolute deviation                                \\ \hline
+        RMS   & Root mean square                                         \\ \hline
+        RON   & Readout noise                                            \\ \hline
+        RV    & Radial Velocity                                          \\ \hline
+        S/N   & Signal-to-noise ratio                                    \\ \hline
+        ThAr  & Thorium-Argon (hollow-cathode lamp)                      \\ \hline
     \end{tabularx}
 }
 
@@ -200,5 +234,549 @@
 %---------------------
 \section{Introduction}
 %---------------------
+
+%-------------------------------
+\subsection{Overview of the pipeline}
+%-------------------------------
+
+The pipeline turns raw CCD frames into radial velocities. It is run with
+
+\begin{verbatim}
+    python marvelpipe.py [-f first] [-l last] [-r] [-i instrument.yaml] config.yaml
+\end{verbatim}
+
+where \texttt{config.yaml} lists the input frames and the output paths of each step (created by
+\texttt{configure.py} from \texttt{inputfile.yaml}, which lists the raw frames), and \texttt{instrument.yaml} holds the detector properties (Sect.~\ref{sec:instrument}). A step
+is skipped if its outputs are newer than its inputs and than the code that produces them, unless \texttt{-r} forces
+recomputation. Table~\ref{tab:steps} lists the steps.
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{| c | L{4.6cm} | X |}
+    \hline
+    \textbf{Step} & \textbf{Name} & \textbf{Module (class or function)} \\ \hline
+    1  & Master bias image                     & \texttt{masterBias.py} (\texttt{MasterBias}) \\ \hline
+    2  & Master dark image                     & \texttt{masterDark.py} (\texttt{MasterDark}) \\ \hline
+    3  & Master flat image                     & \texttt{masterFlat.py} (\texttt{MasterFlat}) \\ \hline
+    4  & Master ThAr image                     & \texttt{masterThAr.py} (\texttt{MasterThAr}) \\ \hline
+    5  & Bias and dark correction              & \texttt{biasAndDarkCorrection.py} \newline (\texttt{BiasAndDarkCorrectedScienceFrames}) \\ \hline
+    6  & 2D order mask determination           & \texttt{orderMaskDetermination.py} \newline (\texttt{OrderMaskDetermination}), \texttt{mask\_fits\_image.py} \\ \hline
+    7  & Optimal 1D order extraction           & \texttt{optimalOrderExtraction.py} \newline (\texttt{FlatRelativeOptimalExtraction}) \\ \hline
+    8  & 1D flat-field profile extraction      & \texttt{acrossOrderSummator.py} (\texttt{AcrossOrderSummator}) \\ \hline
+    9  & Etalon peak fitting                   & \texttt{etalonPeakFitting.py} (\texttt{EtalonPeakFitting}) \\ \hline
+    10 & ThAr peak fitting                     & \texttt{thArPeakFitting.py} (\texttt{ThArPeakFitting}) \\ \hline
+    11 & Wavelength calibration                & \texttt{wavelengthCalibration.py} (\texttt{WavelengthCalibration}) \\ \hline
+    12 & Template spectrum construction        & \texttt{templateConstruction.py} (\texttt{TemplateSpectrum}) \\ \hline
+    13 & Radial velocity extraction            & \texttt{radialVelocity.py} \newline (\texttt{RadialVelocityExtractor}), \texttt{dopplerVelocityEstimation.py} \\ \hline
+    14 & Etalon drift measurement              & \texttt{etalonDriftMeasurement.py} \newline (\texttt{EtalonDriftMeasurement}) \\ \hline
+\end{tabularx}
+\caption{The pipeline steps, in the order in which they are executed.}
+\label{tab:steps}
+\end{table}
+
+
+%-------------------------------
+\subsection{Conventions}
+%-------------------------------
+
+\begin{itemize}[itemsep=0.5ex]
+    \item \textbf{Detector.} The CCD images have $10560 \times 10560$ pixels. The echelle orders run along the CCD
+          rows: the along-order (dispersion) coordinate, called \texttt{x\_pixel} in all products, is the row index
+          $0,\ldots,10559$. The cross-order direction is the column index.
+    \item \textbf{Orders and fibres.} There are 66 echelle orders, numbered $m = 98$ (blue) down to $m = 33$ (red),
+          and 5 fibres per order. Fibre~1 is the calibration fibre (etalon or ThAr); fibres~2--5 are the science
+          fibres. One order of one fibre is called a \emph{trace}. Traces are found from left to right on the CCD;
+          trace $i$ ($i = 0, 1, \ldots$) has fibre $5 - (i \bmod 5)$ and order $98 - \lfloor i/5 \rfloor$.
+    \item \textbf{Frame types.} The type of a raw frame is a five-letter code in its file name, one letter per fibre
+          (fibre~1 first): \texttt{B} bias, \texttt{D} dark, \texttt{F} flat, \texttt{T} ThAr, \texttt{E} etalon,
+          \texttt{S} star. Science frames are \texttt{ESSSS}; the reference etalon frames for the drift measurement
+          are \texttt{ETTTT}, taken together with the ThAr frames of the wavelength solution.
+    \item \textbf{Units.} Images are in ADU. Wavelengths are in nm (vacuum, as in the line list), velocities in m/s.
+    \item \textbf{Exposure times.} The exposure time of a frame is taken from the last four characters of its file
+          name stem (e.g.\ \texttt{\_0600} for 600\,s), except for the raw dark frames, where it is read from the
+          header keyword \texttt{EXPTIME}.
+    \item \textbf{Robust standard deviation.} Throughout the pipeline, the robust standard deviation of a set of values
+          $y$ is $1.4826 \cdot \mathrm{median}(|y - \mathrm{median}(y)|)$, which equals the standard deviation for
+          Gaussian values and is insensitive to outliers.
+    \item \textbf{Chebyshev polynomials.} Polynomials are Chebyshev series $\sum_k c_k T_k(t)$ in a coordinate $t$
+          scaled linearly onto $[-1, 1]$, which keeps least-squares problems well conditioned.
+\end{itemize}
+
+
+%-------------------------------
+\subsection{Instrument configuration}
+\label{sec:instrument}
+%-------------------------------
+
+The file \texttt{instrument.yaml} holds the CCD gain $g$ [e$^-$/ADU] and readout noise $r$ [e$^-$], used by the
+optimal extraction (Sect.~\ref{sec:extraction}); the values in use are found there. Each can be a single number or the
+path of a FITS image of the same size as the CCD frames (a map), e.g.\ one value per readout amplifier. The detector
+is read out through several amplifiers, so maps are the appropriate choice for real data.
+
+
+
+%-----------------------------------------
+\section{Master calibration images (steps 1--4)}
+%-----------------------------------------
+
+All master images are pixel-by-pixel medians of a set of raw frames of the same type.
+
+\begin{description}[itemsep=0.5ex]
+    \item[Master bias (step 1).] $B = \mathrm{median}_k(B_k)$ over the $N_B$ raw bias frames $B_k$. The header keyword
+          \texttt{STD\_BIAS} holds the mean of the standard deviations of the raw frames, and \texttt{NFRAMES} holds
+          $N_B$.
+    \item[Master dark (step 2).] $D = \mathrm{median}_k(D_k) - B$ over the raw dark frames $D_k$, i.e.\ the dark
+          current accumulated in the dark exposure time $t_D$ (header keyword \texttt{EXPTIME} of the first raw dark).
+          The header keyword \texttt{STD\_DARK} holds the standard deviation of $D$; it is used as the noise level of
+          the background in steps 6 and 7. \texttt{NFRAMES} holds the number of raw dark frames $N_D$.
+    \item[Master flat (step 3).] $F = \mathrm{median}_k(F_k) - B - D\,t_F/t_D$, with $t_F$ the exposure time of the
+          flats. Negative values are set to 0. The flat is illuminated through all five fibres.
+    \item[Master ThAr (step 4).] $T = \mathrm{median}_k(T_k) - B - D\,t_T/t_D$, with negative values set to 0. The
+          ThAr lamp illuminates all five fibres.
+\end{description}
+
+\textbf{Limitations.} The median of $N$ frames is noisier than their mean (by a factor of about $\sqrt{\pi/2}$ for
+large $N$), but robust against cosmic-ray hits. There is no overscan correction; the bias level of each readout
+amplifier is assumed to be constant in time and is removed through the master bias only.
+
+
+
+%-----------------------------------------
+\section{Bias and dark correction of the science frames (step 5)}
+%-----------------------------------------
+
+Each raw science frame and each reference etalon frame (step 14) $S_\mathrm{raw}$ with exposure time $t_S$ is
+corrected pixel by pixel with the master bias
+$B$ and the master dark $D$ (Sect.~4), the latter scaled to the exposure time:
+\begin{equation}
+    S = S_\mathrm{raw} - B - D\, \frac{t_S}{t_D}.
+\end{equation}
+The header of the corrected frame records what the optimal extraction needs to compute the noise added by the
+master frames: \texttt{NBIAS} ($N_B$), \texttt{NDARK} ($N_D$) and \texttt{DARKSCAL} ($k = t_S/t_D$); they are only
+written if the master frames carry \texttt{NFRAMES}. Negative values are then set to 0, and the image is rounded to
+32-bit integers (rounding rather than truncation, which
+would lower every pixel by 0.5\,ADU on average, because the scaled dark is not an integer).
+
+Subtracting the master frames pixel by pixel removes structure in the bias (e.g.\ a different level per readout
+amplifier) and the dark current of hot pixels.
+
+\textbf{Assumptions.} The bias pattern is stable between the bias and the science frames, and the dark current scales
+linearly with exposure time, with the same hot pixels in the dark and science frames.
+
+\textbf{Limitations.}
+\begin{itemize}[itemsep=0.3ex]
+    \item The noise of the master frames is added to every science frame. The optimal extraction includes this noise
+          in its pixel variances (Sect.~\ref{sec:extraction}). It is the same in all frames corrected with the same
+          masters, so it does not average out between exposures. More calibration frames reduce it.
+    \item Hot pixels are only removed correctly if they are equally hot in the dark and science frames; otherwise
+          the subtraction leaves holes or residuals, which are left to the outlier rejection of the later steps.
+    \item Setting negative values to 0 biases the background upwards in faint regions. There is no overscan
+          correction.
+\end{itemize}
+
+
+
+%-----------------------------------------
+\section{Order mask determination (step 6)}
+%-----------------------------------------
+
+The order mask gives, for every trace and every CCD row, the centre column of the trace and the first and last
+column that belong to it. It is derived from the master flat in four stages.
+
+\begin{enumerate}[itemsep=0.5ex]
+    \item \textbf{Ridge following.} The master flat (truncated to integers) is smoothed with a Gaussian kernel with
+          $\sigma = 0.7$\,pixel (truncated at $3\sigma$); the result is truncated to non-negative integers and
+          written out as the smoothed master flat. In the middle row, every local maximum brighter than the ridge
+          threshold $10\,\sigma_D$ (with $\sigma_D$ = \texttt{STD\_DARK}) starts a trace. The number of traces must be
+          a multiple of 5. All traces are then followed simultaneously, row by row, towards both ends of the CCD: in
+          the next row the ridge moves to the brightest of the columns $c-2, c-1, c, c+1$ around the current ridge
+          column $c$ (it stays at $c$ in case of a tie). A trace is no longer followed once its ridge is fainter than
+          the ridge threshold.
+    \item \textbf{Sub-pixel centres.} In each row where a trace was followed, its centre is the flux-weighted centroid
+          of the unsmoothed master flat in a window of $\pm 4$ columns around the brightest pixel near the ridge,
+          after subtracting a background equal to the fainter of the two window ends. A centroid is used rather than
+          a Gaussian fit because the fibre profile is flat-topped. Its photon-noise uncertainty, up to a constant
+          factor, is $\sqrt{\sum_j (x_j - \bar x)^2 n_j} \,/\, \sum_j n_j$, with $n_j$ the background-subtracted
+          counts and $\bar{x}$ the centroid.
+    \item \textbf{Polynomial fit of each trace.} The centres of each trace are fitted with a Chebyshev polynomial of
+          degree 4 in the normalised row coordinate. The fit is weighted with the centroid uncertainties, whose scale
+          is estimated from the robust scatter of the normalised residuals; rows deviating by more than 4 times their
+          own uncertainty are rejected iteratively. In a second pass, the two highest coefficients ($c_3$, $c_4$) are
+          softly constrained to their trend over the 8 nearest orders of the same fibre: for each trace, a weighted
+          quadratic fit of each coefficient versus order index over those neighbours (the trace itself excluded)
+          gives a prior mean, and the robust scatter of the coefficients of complete traces around their trend gives
+          the prior width. The prior enters the normal equations as an extra measurement of the coefficient. This
+          stabilises traces that are only partly visible and prevents the polynomial from oscillating where it is
+          extrapolated.
+    \item \textbf{Rows and boundaries.} A trace is present in the rows where its ridge was followed, extended at both
+          ends while the smoothed flat at the fitted centre stays above $5\,\sigma_D$. Rows where the fitted centre lies
+          more than 4 columns outside the CCD are dropped. In each remaining row, the lower and upper boundaries are the
+          nearest columns left and right of the rounded fitted centre where the smoothed flat drops to $5\,\sigma_D$ or
+          below (or the CCD edge).
+\end{enumerate}
+
+The output FITS file contains, per trace and row, the rounded centre column (primary HDU), the lower and upper
+boundaries (HDUs 1 and 2; both 0 in rows without the trace), the sub-pixel fitted centre (\texttt{TRACE\_CENTRE}, NaN
+where the trace is absent) and a table with the polynomial coefficients (\texttt{TRACE\_FIT}). A second sub-step
+(\texttt{MaskImageCreator}) writes an image with value 1 inside the boundaries, for visual inspection.
+
+
+
+%-----------------------------------------
+\section{Optimal 1D order extraction (step 7)}
+\label{sec:extraction}
+%-----------------------------------------
+
+The 1D spectra are extracted with flat-relative optimal extraction [RD1], for all bias- and dark-corrected science
+frames, the reference etalon frames and the master ThAr. For each trace and each row, with $S_j$ the science counts and $F_j$ the master flat
+in the pixels $j$ between the order boundaries:
+\begin{equation}
+    f = \frac{\sum_j S_j F_j w_j}{\sum_j F_j^2 w_j},
+    \qquad
+    \sigma_f^2 = \frac{1}{\sum_j F_j^2 w_j},
+    \qquad
+    w_j = \frac{1}{(r_j/g_j)^2 + \max(S_j, 0)/g_j + V_j}.
+\end{equation}
+Here $w_j$ is the inverse variance of pixel $j$ in ADU$^2$, with gain $g_j$ and readout noise $r_j$ from
+\texttt{instrument.yaml} (numbers or maps): readout noise, photon noise, and the variance $V_j$ of the master frames
+that were subtracted in step 5. Writing the correction as $S = S_\mathrm{raw} - (1-k)\,B - k\,\mathrm{median}(D_k)$,
+with $k = t_S/t_D$,
+\begin{equation}
+    V_j = (1-k)^2\, \frac{c(N_B)}{N_B} \left(\frac{r_j}{g_j}\right)^2
+        + k^2\, \frac{c(N_D)}{N_D} \left[ \left(\frac{r_j}{g_j}\right)^2 + \frac{\max(D_j, 0)}{g_j} \right],
+\end{equation}
+where $c(N)$ is $N$ times the variance of the median of $N$ standard normal values: 1 for $N \le 2$, 1.35 for $N = 3$,
+1.43 for $N = 5$, tending to $\pi/2$ (computed once per $N$ by a Monte-Carlo simulation). It accounts for a median
+being noisier than a mean. $N_B$, $N_D$ and $k$ are read from the header of the corrected frame (Sect.~5); without these
+keywords $V_j = 0$. In the science fibres, pixels with
+$S_j \le \sigma_D$ get weight 0; the calibration fibre is not thresholded. The flux $f$ is the amplitude of the flat
+profile that fits the science profile best, so it is relative to the flat: it contains no blaze function and no
+pixel-to-pixel sensitivity variations, as long as flat and science frame illuminate the same pixels.
+
+The output contains one table per trace (\texttt{order: m, fiber: n}) with the columns \texttt{x\_pixel} (row),
+\texttt{spectrum} ($f$) and \texttt{spectrum\_error} ($\sigma_f$; NaN where all weights are 0).
+
+\textbf{Limitations.} The error formula assumes a single exposure; for the master ThAr (a median of several frames,
+without the header keywords of step 5) it is only approximate. The master-frame noise is correlated between all
+frames corrected with the same masters, which a per-frame variance cannot express. The noise of the master flat is
+neglected. The weights use the observed counts $S_j$ rather than a model of them, which slightly biases
+the flux of faint pixels. There is no bad-pixel mask and no cosmic-ray rejection in the extraction. The flat must be
+taken with the same fibre illumination as the science frame; changes of the detector or of dust between flat and
+science frames are not corrected. Through the tilt of the spectral lines, the weights across the fibre move the
+centroids of the lines along the dispersion direction; frames that are compared with each other (e.g.\ etalon
+reference and science frames, step 14) must therefore be extracted with the same settings.
+
+
+
+%-----------------------------------------
+\section{1D flat-field profile extraction (step 8)}
+%-----------------------------------------
+
+For each trace and row of the master flat, the step stores the flux at the rounded centre column (\texttt{ridge}) and
+the sum of the flux between the order boundaries (\texttt{integrated}). These 1D flat spectra still contain the blaze
+function. They are a diagnostic product and are not used by the later steps.
+
+
+
+%-----------------------------------------
+\section{Etalon peak fitting (step 9)}
+\label{sec:etalonpeaks}
+%-----------------------------------------
+
+For each extracted frame with an etalon in the calibration fibre (frame type starting with \texttt{E}: the science
+frames and the reference etalon frames), every etalon peak in fibre~1 of every order is fitted.
+
+\begin{enumerate}[itemsep=0.5ex]
+    \item \textbf{Peak finding.} A peak is a point that is strictly higher than its two left neighbours and at least
+          as high as its two right neighbours, and higher than half the 95\% quantile of the flux in pixels 1--2000 of
+          the order (computed with the CKMS approximate quantile algorithm [RD6]). The first and last 6 points of an
+          order are skipped.
+    \item \textbf{Model.} Each peak is fitted over the 11 points centred on it with
+          \begin{equation}
+              y(x) = b + A \exp\left(-\frac{(x - x_c)^2}{2 s}\right),
+          \end{equation}
+          with background $b$, amplitude $A$, centre $x_c$ and $s = \sigma^2$. The linear parameters $(b, A)$ are
+          eliminated by variable projection: for given $(x_c, s)$ they follow from a linear least-squares fit. The
+          nonlinear parameters $(x_c, s)$ are found with Levenberg-Marquardt (initial damping $10^{-3}$, at most 200
+          iterations). All peaks of a frame are fitted simultaneously, in vectorised form.
+    \item \textbf{Uncertainties.} The covariance of the four parameters is $\chi^2_\mathrm{red} (H^T H)^{-1}$, with
+          $H$ the Jacobian of the model. Fits that did not converge, have a non-positive amplitude, or have zero
+          uncertainties are discarded.
+\end{enumerate}
+
+The output has one table per order with the columns \texttt{background}, \texttt{center}, \texttt{sigma} (which holds
+$s = \sigma^2$), \texttt{amplitude}, their errors, \texttt{reduced\_chisquare} and \texttt{sigma\_noise}
+($=\sqrt{\chi^2_\mathrm{red}}$).
+
+\textbf{Limitations.} The fit is unweighted, and the etalon line shape is not Gaussian. The residuals are therefore
+dominated by the model mismatch, and \texttt{err\_center} overestimates the photon noise of the centre. Because the
+mismatch is the same in every frame, it cancels in differences between frames (Sect.~\ref{sec:drift}). Peak centres
+are stored as 32-bit floats (resolution about $10^{-3}$\,pixel at pixel 10000). The fitted peaks are not used by the
+wavelength calibration.
+
+
+
+%-----------------------------------------
+\section{ThAr line fitting (step 10)}
+%-----------------------------------------
+
+The ThAr lines are fitted in the calibration fibre of the extracted master ThAr spectrum, using a vetted line list
+(\texttt{vetted\_thar\_linelist.csv}) that gives, per line, the order, an approximate pixel position and the literature
+wavelength. Only fibre~1 is used, because the pixel positions of the line list refer to it, and the other fibres are
+shifted along the order by up to about 2 pixels.
+
+Each line is fitted over the pixels within $\pm 4$ pixels of its listed position with a Gaussian plus a constant,
+using \texttt{lmfit}: initial background the minimum flux, centre constrained to the window, $1 \le \sigma \le 3.5$
+pixels, amplitude $\ge 0$. Successful fits with an available covariance matrix are stored with their parameters,
+uncertainties, $\chi^2$ and literature wavelength, together with the fit residuals of each line.
+
+
+
+%-----------------------------------------
+\section{Wavelength calibration (step 11)}
+%-----------------------------------------
+
+One global wavelength solution is fitted to the ThAr lines. Following [RD3], the model is not the wavelength itself
+but the product of order number and wavelength, which by the grating equation varies smoothly over the detector:
+\begin{equation}
+    m \, \lambda(x, m) = \sum_{i + j \le 6} c_{ij} \, T_i(t)\, T_j(u),
+    \qquad t = \frac{2x}{10559} - 1, \qquad u = 2\,\frac{m - 33}{98 - 33} - 1,
+\end{equation}
+with all terms up to a total degree of 6 (28 coefficients).
+
+\begin{enumerate}[itemsep=0.5ex]
+    \item Lines with $\sigma(x_c) \ge 0.05$\,pixel or $\sigma(\sigma) \ge 0.2$\,pixel are not used.
+    \item The coefficients are fitted by unweighted linear least squares. The residual of each line is expressed as a
+          velocity, $(\lambda_\mathrm{fit}/\lambda_\mathrm{lit} - 1)\,c$. Lines with a residual larger than 4 times
+          the robust standard deviation of the used lines are rejected, and the fit is repeated until the set of used
+          lines no longer changes (at most 20 iterations).
+    \item The solution is evaluated at the \texttt{x\_pixel} values of every trace of every extracted spectrum and
+          written as one wavelength file per spectrum, together with the fitted lines and the coefficients.
+\end{enumerate}
+
+\textbf{Limitations.}
+\begin{itemize}[itemsep=0.3ex]
+    \item The solution of the calibration fibre is applied to all fibres, although the science fibres are shifted by
+          up to about 2 pixels. As each fibre gets its own template (Sect.~\ref{sec:template}), constant shifts cancel
+          in the radial velocities, but differences in the shape of the solution do not.
+    \item All spectra get the same wavelengths: instrumental drift after the ThAr exposure is measured in step 14
+          (Sect.~\ref{sec:drift}) but not yet applied.
+    \item The orders without ThAr lines in the line list (33--39) rely on extrapolation of the polynomial.
+    \item The fit is unweighted, and the etalon lines are not used to refine the solution as in [RD3, RD4].
+\end{itemize}
+
+
+
+%-----------------------------------------
+\section{Template spectrum construction (step 12)}
+\label{sec:template}
+%-----------------------------------------
+
+A high-S/N template of the stellar spectrum is built separately for each order and science fibre by co-adding all
+science spectra, following [RD2].
+
+\subsection{Model}
+
+The flux of spectrum $n$ at pixel $i$ of one trace is modelled as
+\begin{equation}
+    f_{n,i} = p_n(\lambda_i)\, F\!\left(\frac{\lambda_i}{1 + v_n/c}\right),
+    \label{eq:forwardmodel}
+\end{equation}
+with $F$ the template in the rest frame of the reference spectrum, $v_n$ the radial velocity of spectrum $n$
+relative to that frame, and $p_n$ a Chebyshev polynomial of degree 3 in wavelength (scaled to $[-1,1]$) that absorbs
+differences in flux level and continuum shape. The template is a cubic B-spline in $\ln\lambda$ with uniformly spaced
+knots, by default one knot interval per pixel: $F(\lambda) = \sum_k b_k B_k(\ln\lambda)$. Fitting $F$ is a linear
+least-squares problem in the coefficients $b_k$, and each point overlaps only 4 basis functions, so the normal
+equations are banded.
+
+\subsection{Algorithm}
+
+\begin{enumerate}[itemsep=0.5ex]
+    \setcounter{enumi}{-1}
+    \item \textbf{Initial template:} a B-spline fit to the reference spectrum alone (the configured spectrum with the
+          highest S/N).
+    \item \textbf{Velocities.} The velocity $v_n$ of every spectrum relative to the current template is measured per
+          trace with the least-squares method of Sect.~\ref{sec:rv}, starting in the first iteration from the median
+          of the cross-correlation estimates of all traces. The trace velocities are combined into a weighted mean
+          (Sect.~\ref{sec:rvcombination}).
+    \item \textbf{Co-adding}, per trace:
+          \begin{enumerate}[label=(\alph*), itemsep=0.3ex]
+              \item every spectrum is shifted into the template frame, $\lambda' = \lambda/(1 + v_n/c)$;
+              \item the continuum $p_n$ of every spectrum is fitted against the current template (a polynomial fit of
+                    $f/F$ with weights $F^2$, with one rejection pass of pixels beyond 5 robust standard deviations),
+                    and divided out;
+              \item the flux uncertainties $\sigma_{n,i}$ are taken from the column \texttt{spectrum\_error}. For
+                    spectra without that column, one noise level per spectrum is estimated from its residuals relative
+                    to a first, equally weighted co-add;
+              \item one B-spline is fitted to the points of all spectra together by minimising
+                    \begin{equation}
+                        \chi^2 = \sum_{n,i} \frac{p_{n,i}^2}{\sigma_{n,i}^2} \left( \frac{f_{n,i}}{p_{n,i}} - F(\lambda'_{n,i}) \right)^2
+                               + \Lambda \sum_k (b_k - 2 b_{k+1} + b_{k+2})^2 .
+                    \end{equation}
+                    The second term is a small second-difference penalty (a P-spline [RD5]) with $\Lambda = 10^{-3}$
+                    times the median diagonal element of the data part of the normal matrix. It keeps coefficients
+                    defined in knot intervals without data and hardly affects intervals with data. The banded normal
+                    equations are solved with a banded Cholesky decomposition;
+              \item points deviating by more than 5 times $\sqrt{\chi^2_\mathrm{red}}$ in normalised residual are
+                    rejected (e.g.\ cosmic-ray hits), and the fit is repeated, at most 3 times.
+          \end{enumerate}
+    \item Steps 1 and 2 are repeated (2 iterations by default).
+\end{enumerate}
+
+Because the spectra are taken at different barycentric velocities, they sample the stellar spectrum at different
+sub-pixel positions, so the co-added template is better sampled than any single spectrum. Outside the wavelength range
+covered by the data, the template is held at its edge value.
+
+The template file contains, per trace, the coefficients $b_k$, their approximate uncertainties
+$1/\sqrt{\sum_i w_i B_k(x_i)}$ (Eq.~18 of [RD2], ignoring covariances) and the number of contributing points, the knot
+positions (header keywords \texttt{LOGWSTRT}, \texttt{LOGWSTEP}), and the input spectra with their velocities in each
+iteration.
+
+\textbf{Limitations.} No barycentric correction is applied: the velocities include the motion of the observer. Each
+fibre has its own template.
+
+
+
+%-----------------------------------------
+\section{Radial velocity extraction (step 13)}
+\label{sec:rv}
+%-----------------------------------------
+
+\subsection{Velocity of one trace}
+
+For each spectrum, a start value is the median over all traces of the velocity of the maximum of the
+cross-correlation function between spectrum and template (\texttt{specutils}). The velocity of each science trace is
+then fitted with the forward model of Eq.~(\ref{eq:forwardmodel}), following Sect.~2.1 of [RD2]:
+
+\begin{enumerate}[itemsep=0.5ex]
+    \item Only pixels whose shifted wavelengths stay inside the wavelength range of the template, for any velocity
+          within 3\,km/s of the start value, are used. The flux and its uncertainty are normalised to a median flux of 1.
+    \item \textbf{Velocity grid.} For a trial velocity $v$, the continuum polynomial (Chebyshev, degree 3) is fitted
+          linearly, minimising
+          \begin{equation}
+              \chi^2(v) = \sum_i \frac{1}{\sigma_i^2} \left( f_i - p(\lambda_i)\, F\!\left(\frac{\lambda_i}{1 + v/c}\right) \right)^2 .
+          \end{equation}
+          Starting from the start value, $\chi^2$ is evaluated on a grid with a step of $\Delta v = 50$\,m/s, walking
+          downhill until a minimum is bracketed. The search is abandoned if it moves more than 50\,km/s away.
+    \item \textbf{Parabola.} A parabola through the minimum $\chi^2_0$ and its neighbours $\chi^2_{\pm}$ gives (Eqs.~10--11
+          of [RD2])
+          \begin{equation}
+              v = v_0 - \frac{\Delta v}{2}\, \frac{\chi^2_+ - \chi^2_-}{\chi^2_- - 2\chi^2_0 + \chi^2_+},
+              \qquad
+              \sigma_v^2 = \frac{2\, \Delta v^2}{\chi^2_- - 2\chi^2_0 + \chi^2_+} .
+          \end{equation}
+    \item \textbf{Pixel clipping.} Pixels whose normalised residual exceeds 5 robust standard deviations get weight 0,
+          and steps 2--3 are repeated once (Eqs.~12--13 of [RD2]).
+    \item The variance is multiplied by the reduced $\chi^2$ (with $N_\mathrm{used} - 5$ degrees of freedom), so that
+          the error is correct even if the flux uncertainties are somewhat off.
+\end{enumerate}
+
+\subsection{Combination of the traces}
+\label{sec:rvcombination}
+
+Traces whose velocity deviates from the median by more than 5 times $\max(\text{robust std}, \sqrt{\mathrm{median}\,\sigma_v^2})$
+are rejected; a trace caught in a wrong local minimum can otherwise dominate through a very small formal error. The
+remaining $N$ traces are averaged with weights $w = 1/\sigma_v^2$ (Eq.~14 of [RD2]); the uncertainty is the weighted
+RMS divided by $\sqrt{N-1}$ (Eq.~15), or the formal error if only one trace is left.
+
+The output is one FITS file per spectrum with, per trace, the CCF velocity, the least-squares velocity and error, the
+reduced $\chi^2$, a flag whether the trace was used, and the continuum coefficients (header keywords \texttt{VRAD},
+\texttt{VRADERR}), and one CSV file with the combined velocity and its error for all spectra.
+
+\textbf{Limitations.} The errors contain photon noise only: calibration errors, instrumental drift and stellar
+jitter are not included. The drift measured in step 14 is not yet applied. No barycentric correction is applied, and
+the velocities are relative to the template, not absolute.
+
+
+
+%-----------------------------------------
+\section{Etalon drift measurement (step 14)}
+\label{sec:drift}
+%-----------------------------------------
+
+This step measures the instrumental drift of each science exposure from the etalon spectrum in the calibration
+fibre, relative to reference etalon exposures (\texttt{ETTTT}) taken with the ThAr exposures of the wavelength
+solution. The reference frames are listed under \texttt{rawEtalonReferenceImages} in \texttt{inputfile.yaml}; they go
+through the bias and dark correction (step 5), the optimal extraction (step 7) and the etalon peak fitting (step 9)
+like the science frames. If no reference frames are given, the step is skipped. The measured drift is not yet applied
+to the wavelengths.
+
+\subsection{Model}
+
+The drift of etalon peak $k$ in order $m$ is the pixel shift $\delta x_k = x_k(\text{frame}) - x_k(\text{reference})$.
+It is modelled by one smooth function for the whole detector:
+\begin{equation}
+    \delta x(x, m) = \sum_{i \le I} \sum_{j \le J} c_{ij}\, T_i(t)\, T_j(u)
+                   + \sum_b \sum_{j \le J_b} d_{bj}\, H(x - x_b)\, T_j(u),
+\end{equation}
+with $t$ and $u$ the pixel and order coordinates scaled to $[-1,1]$. Read per order, the first sum is a polynomial in
+pixel whose coefficients vary smoothly, as polynomials, with the order number. The default $I = J = 1$ describes a
+shift, a stretch along the orders, a change from order to order and their cross term. The optional second sum adds a
+jump at given rows $x_b$ ($H$ is the step function), e.g.\ at the boundary between the two detector halves (row 5280),
+which are read out by different amplifiers. Spectrograph drifts are close to uniform in pixels [RD4]; the velocity
+drift of a peak is $\delta v = c\, \delta x\, (\mathrm{d}\lambda/\mathrm{d}x)/\lambda$, with $\mathrm{d}\lambda/\mathrm{d}x$
+taken from the wavelength solution of the calibration fibre (step 11).
+
+\subsection{Algorithm}
+
+\begin{enumerate}[itemsep=0.5ex]
+    \setcounter{enumi}{-1}
+    \item \textbf{Reference.} Starting from the reference exposure with the most peaks, every reference exposure is
+          aligned to the current reference by subtracting its fitted drift model, and the aligned centres of the
+          peaks found in all exposures are averaged; this is repeated (2 iterations). The zero point is then set to
+          the mean drift state of the reference exposures, or to that of one chosen exposure (e.g.\ the one closest in
+          time to the ThAr exposures).
+    \item \textbf{Matching.} Per order, every peak of the frame is paired with the nearest reference peak after
+          removing the median offset of the order. A pair is accepted if the remaining distance is below 0.25 times
+          the local peak spacing, and each reference peak may be used only once.
+    \item \textbf{Noise.} The noise of each order is estimated from the differences between the shifts of
+          neighbouring peaks, $\sigma = \text{robust std}(\delta x_{k+1} - \delta x_k)/\sqrt{2}$. A smooth drift
+          cancels in these differences, so the noise estimate does not depend on the model and $\chi^2_\mathrm{red}$
+          is a real test of the model. The stored \texttt{err\_center} is not used (Sect.~\ref{sec:etalonpeaks}).
+    \item \textbf{Fit.} Weighted linear least squares with weights $1/\sigma^2$, iterated with rejection of peaks
+          deviating by more than 5$\sigma$. The coefficient errors are scaled by $\sqrt{\chi^2_\mathrm{red}}$ when
+          that exceeds 1. Optionally the degrees $I$ and $J$ are chosen automatically (up to 4) by the lowest
+          $\mathrm{BIC} = \chi^2/s + k \ln N$, with $k$ the number of parameters, $N$ the number of peaks and $s$ the
+          $\chi^2_\mathrm{red}$ of the most flexible model.
+    \item \textbf{Summary.} The drift of each order and the global drift in m/s (weighted mean of the velocity drift
+          of the used peaks), with errors.
+\end{enumerate}
+
+The model can be evaluated anywhere on the detector; the reference wavelength solution is transferred to a frame as
+$\lambda_\mathrm{frame}(x) = \lambda_\mathrm{ref}(x - \delta x(x, m))$.
+
+The output is one FITS file per science frame. Its primary header holds the global drift and its error
+(\texttt{DRIFT}, \texttt{DRIFTERR} in m/s; \texttt{DRIFTPIX} in pixels), the number of matched and used peaks, the
+reduced $\chi^2$, the model settings and the reference frames with their drifts. Extensions hold the drift per order
+(\texttt{ORDERS}), the model coefficients with errors and the normalisation (\texttt{COEFFICIENTS}), and the matched
+peaks with their shifts (\texttt{PEAKS}).
+
+\textbf{Assumptions and limitations.} The science fibres are assumed to drift like the calibration fibre. Drifts
+with jumps or local distortions beyond the model show up as a high $\chi^2_\mathrm{red}$, but only a jump at a known
+row can be modelled. Reference and science frames must be extracted with the same settings (Sect.~\ref{sec:extraction}). A drift of
+the etalon itself (a slow, possibly chromatic change of its effective gap, a few cm/s per day [RD8]) cannot be
+separated from an instrumental drift, so the reference should be taken close in time, e.g.\ in the calibration
+sequence of the same night, as foreseen for MARVEL [RD7].
+
+
+
+%-----------------------------------------
+\section{Summary of known limitations}
+%-----------------------------------------
+
+\begin{itemize}[itemsep=0.5ex]
+    \item The noise of the master bias and dark is added to every science frame (it is included in the extraction
+          variance, but it is correlated between frames). There is no overscan correction, bad-pixel mask or
+          cosmic-ray rejection before extraction.
+    \item Gain and readout noise in \texttt{instrument.yaml} must be measured for the real detector, preferably per
+          readout amplifier.
+    \item One wavelength solution, derived from the calibration fibre, is used for all fibres and all exposures; the
+          reddest orders (33--39) are extrapolated; the etalon is not used for the wavelength solution.
+    \item The etalon drift is measured (step 14) but not yet applied to the wavelengths. Reference and science frames
+          must be extracted with identical settings.
+    \item The etalon peak fit is unweighted and its formal centre errors are dominated by line-shape mismatch.
+    \item No barycentric correction; the RV errors contain photon noise only.
+\end{itemize}
 
 \end{document}
